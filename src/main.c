@@ -1,5 +1,5 @@
 /*
- * main.c - MarketMind entry point (Member 1, integration)
+ * main.c - MarketMind entry point (integration)
  * Module owner: Khubi Pradhan (69070503493)
  */
 #include <stdio.h>
