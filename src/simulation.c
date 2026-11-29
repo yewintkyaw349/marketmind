@@ -51,3 +51,10 @@ void run_simulation(const Business *biz)
     }
 }
 
+void compare_strategies(const Business *biz)
+{
+    /* TODO (week 3): compare two pricing strategies using
+       estimated profit from finance.c and recommend the better one */
+    (void)biz;
+    printf("  [Strategy comparison: logic designed, coding next week]\n");
+}
