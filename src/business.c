@@ -1,5 +1,6 @@
 /*
  * business.c - Business Setup & Main System (Member 1)
+ * Module owner: Khubi Pradhan (69070503493)
  *
  * Handles business registration, starting capital, the main menu
  * display and the shared input helpers used by the other modules.

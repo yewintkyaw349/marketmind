@@ -11,11 +11,11 @@ inflation affect the business.
 
 | Module | File | Owner | Status |
 |---|---|---|---|
-| Business setup & main menu | `business.c`, `main.c` | Member 1 | Menu and setup working, integration in progress |
-| Economic simulation & decision analysis | `simulation.c` | Member 2 | Supply/demand working, strategy comparison designed |
-| Product & inventory management | `inventory.c` | Member 3 (Abraham Hang Subba) | Add/view working, update/restock in development |
-| Financial management & market events | `finance.c` | Member 4 | Profit calculations working, inflation initial, disruption planned |
-| Data management & reporting | `reports.c` | Member 5 | Summary report initial, save/load at design stage |
+| Business setup & main menu | `business.c`, `main.c` | Member 1: Khubi Pradhan | Menu and setup working, integration in progress |
+| Economic simulation & decision analysis | `simulation.c` | Member 2: Arisara Vanit-anunchai | Supply/demand working, strategy comparison designed |
+| Product & inventory management | `inventory.c` | Member 3: Abraham Hang Subba | Add/view working, update/restock in development |
+| Financial management & market events | `finance.c` | Member 4: Aung Thura Htun | Profit calculations working, inflation initial, disruption planned |
+| Data management & reporting | `reports.c` | Member 5: Ye Wint Kyaw | Summary report initial, save/load at design stage |
 
 ## Folder structure
 

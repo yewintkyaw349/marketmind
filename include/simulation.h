@@ -1,5 +1,6 @@
 /*
  * simulation.h - Economic Simulation & Decision Analysis (Member 2)
+ * Module owner: Arisara Vanit-anunchai (69070503453)
  */
 #ifndef SIMULATION_H
 #define SIMULATION_H

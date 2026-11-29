@@ -1,5 +1,6 @@
 /*
  * common.h - shared constants and data structures for MarketMind
+ * Maintained by: all members (changes agreed by the group)
  *
  * Every module includes this file so that business, product and
  * financial data use the same layout across the whole program.

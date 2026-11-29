@@ -1,5 +1,6 @@
 /*
  * inventory.c - Product & Inventory Management (Member 3)
+ * Module owner: Abraham Hang Subba (69070503491)
  *
  * Status: add and view are working, stock tracking is in place.
  * Update and restock are still being implemented.

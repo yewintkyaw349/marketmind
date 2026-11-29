@@ -1,5 +1,6 @@
 /*
  * simulation.c - Economic Simulation & Decision Analysis (Member 2)
+ * Module owner: Arisara Vanit-anunchai (69070503453)
  *
  * Status: supply/demand, expected sales, shortage and surplus work.
  * Strategy comparison logic is designed but not yet implemented.
