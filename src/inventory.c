@@ -58,3 +58,35 @@ void view_products(const Business *biz)
     }
 }
 
+void update_product(Business *biz)
+{
+    /* TODO (week 3): let the user change name, cost and selling price */
+    (void)biz;
+    printf("  [Update product is still in development]\n");
+}
+
+void restock_product(Business *biz)
+{
+    /* TODO (week 3): add units and deduct restock cost from capital */
+    (void)biz;
+    printf("  [Restock is still in development]\n");
+}
+
+void inventory_menu(Business *biz)
+{
+    int choice;
+
+    do {
+        printf("\n-- Product & Inventory --\n");
+        printf(" 1. Add product\n 2. View products\n");
+        printf(" 3. Update product\n 4. Restock product\n 0. Back\n");
+        choice = read_int("Choice: ", 0, 4);
+
+        switch (choice) {
+        case 1: add_product(biz);     break;
+        case 2: view_products(biz);   break;
+        case 3: update_product(biz);  break;
+        case 4: restock_product(biz); break;
+        }
+    } while (choice != 0);
+}
