@@ -54,3 +54,25 @@ void financial_summary(const Business *biz)
     printf("  Profit margin  : %9.1f%%\n", calc_margin(revenue, profit));
 }
 
+void apply_inflation(Business *biz, double rate)
+{
+    int i;
+    for (i = 0; i < biz->product_count; i++)
+        biz->products[i].cost_price *= (1.0 + rate / 100.0);
+    printf("  Inflation of %.1f%% applied to %d product cost(s).\n",
+           rate, biz->product_count);
+}
+
+void market_events_menu(Business *biz)
+{
+    int choice;
+
+    printf("\n-- Market Events --\n");
+    printf(" 1. Inflation\n 2. Supply disruption\n 0. Back\n");
+    choice = read_int("Choice: ", 0, 2);
+
+    if (choice == 1)
+        apply_inflation(biz, read_double("Inflation rate (%): ", 0.0));
+    else if (choice == 2)
+        printf("  [Supply disruption is planned for next week]\n");
+}
