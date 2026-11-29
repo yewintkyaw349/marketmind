@@ -1,0 +1,27 @@
+1
+FreshBrew Cafe
+Abraham
+5000
+2
+1
+Coffee Beans
+4.50
+8.00
+120
+1
+Milk Tea
+2.00
+4.50
+80
+2
+0
+3
+150
+60
+4
+5
+1
+5
+7
+1
+0
