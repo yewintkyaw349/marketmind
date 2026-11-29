@@ -1,0 +1,16 @@
+/*
+ * reports.h - Data Management & Reporting (Member 5)
+ */
+#ifndef REPORTS_H
+#define REPORTS_H
+
+#include "common.h"
+
+#define SAVE_FILE "data/business.dat"
+
+void reports_menu(const Business *biz);
+void business_summary(const Business *biz);
+int  save_business(const Business *biz, const char *path);
+int  load_business(Business *biz, const char *path);
+
+#endif
