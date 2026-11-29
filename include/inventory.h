@@ -1,5 +1,6 @@
 /*
  * inventory.h - Product & Inventory Management (Member 3)
+ * Module owner: Abraham Hang Subba (69070503491)
  */
 #ifndef INVENTORY_H
 #define INVENTORY_H

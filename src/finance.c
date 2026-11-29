@@ -1,5 +1,6 @@
 /*
  * finance.c - Financial Management & Market Events (Member 4)
+ * Module owner: Aung Thura Htun (69070503459)
  *
  * Status: revenue, expense, profit and margin calculations work.
  * Inflation is in initial development; supply disruption is planned.

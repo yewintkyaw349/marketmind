@@ -1,5 +1,6 @@
 /*
  * finance.h - Financial Management & Market Events (Member 4)
+ * Module owner: Aung Thura Htun (69070503459)
  */
 #ifndef FINANCE_H
 #define FINANCE_H
