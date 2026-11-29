@@ -1,5 +1,5 @@
 /*
- * reports.h - Data Management & Reporting (Member 5)
+ * reports.h - Data Management & Reporting
  * Module owner: Ye Wint Kyaw (69070503458)
  */
 #ifndef REPORTS_H

@@ -1,5 +1,5 @@
 /*
- * simulation.c - Economic Simulation & Decision Analysis (Member 2)
+ * simulation.c - Economic Simulation & Decision Analysis
  * Module owner: Arisara Vanit-anunchai (69070503453)
  *
  * Status: supply/demand, expected sales, shortage and surplus work.

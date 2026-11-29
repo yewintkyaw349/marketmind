@@ -1,5 +1,5 @@
 /*
- * finance.c - Financial Management & Market Events (Member 4)
+ * finance.c - Financial Management & Market Events
  * Module owner: Aung Thura Htun (69070503459)
  *
  * Status: revenue, expense, profit and margin calculations work.

@@ -1,5 +1,5 @@
 /*
- * reports.c - Data Management & Reporting (Member 5)
+ * reports.c - Data Management & Reporting
  * Module owner: Ye Wint Kyaw (69070503458)
  *
  * Status: business summary layout is in initial development.
