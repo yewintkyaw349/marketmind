@@ -3,11 +3,12 @@ CFLAGS  = -Wall -Wextra -std=c99 -Iinclude
 SRC     = $(wildcard src/*.c)
 OBJ     = $(SRC:src/%.c=build/%.o)
 TARGET  = marketmind
+LDLIBS  = -lm
 
 all: $(TARGET)
 
 $(TARGET): $(OBJ)
-	$(CC) $(CFLAGS) -o $@ $^
+	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)
 
 build/%.o: src/%.c | build
 	$(CC) $(CFLAGS) -c $< -o $@
