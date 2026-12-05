@@ -17,6 +17,7 @@ typedef struct {
     double cost_price;     /* cost to buy or make one unit */
     double selling_price;  /* price charged to customers   */
     int    stock;          /* units currently in inventory */
+    int    units_sold;     /* units sold so far (used by finance.c) */
 } Product;
 
 typedef struct {
