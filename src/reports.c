@@ -29,10 +29,17 @@ void business_summary(const Business *biz)
 
 int save_business(const Business *biz, const char *path)
 {
-    /* TODO (week 3): write business data to a binary file */
-    (void)biz; (void)path;
-    printf("  [Save is at the design stage]\n");
-    return 0;
+    FILE *fp = fopen(path, "w");
+    if (fp == NULL) { printf("Cannot open file\n"); return -1; }
+    printf("File is created.\n");
+    fprintf(fp, "MARKETMIND,1\n");
+    fprintf(fp, "%s, %s,%.2f,%.2f\n", biz->name, biz->owner, biz->starting_capital, biz->capital);
+    for (int i = 0; i < biz->product_count; i++){
+        fprintf(fp, "PRODUCT,%d,%s,%.2f,%.2f,%d\n", biz->products[i].id, biz->products[i].name, biz->products[i].cost_price, biz->products[i].selling_price, biz->products[i].stock);
+    }
+    fclose(fp);
+    printf("Data is added.\n");
+    return biz->product_count;
 }
 
 int load_business(Business *biz, const char *path)

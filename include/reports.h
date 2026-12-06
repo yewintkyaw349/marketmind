@@ -7,7 +7,8 @@
 
 #include "common.h"
 
-#define SAVE_FILE "data/business.dat"
+#define SAVE_FILE "data/business.csv"
+#define REPORT_FILE "data/report.csv"
 
 void reports_menu(const Business *biz);
 void business_summary(const Business *biz);
