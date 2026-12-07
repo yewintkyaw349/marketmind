@@ -1,10 +1,13 @@
 /*
-  finance.c --> Finance calculations and market events (Worksheet 4)
+  finance.c - Finance calculations and market events (Worksheet 4)
+  Module owner: Aung Thura Htun (69070503459)
+
   PART 1: calculation functions  (no printf, no input)
-  PART 2: menu functions         (all printing and input r gonna be here)
+  PART 2: menu functions         (all printing and input happen here)
  */
 #include <stdio.h>
-#include <math.h>       
+#include <math.h>       /* ceil() - link with -lm */
+#include <limits.h>     /* INT_MAX */
 
 #include "common.h"
 #include "inventory.h"  // find_product() 
@@ -50,23 +53,29 @@ double calc_margin(double revenue, double profit)
 }
 
 /* 
-  Rounds a (positive) money value to 2 decimal places.
+  Rounds a money value to 2 decimal places.
   4.954 -> 495.4 + 0.5 = 495.9 -> (int) 495 -> 4.95
   4.956 -> 495.6 + 0.5 = 496.1 -> (int) 496 -> 4.96
   (int) cuts off the decimals; 
-  why add 0.5 first?  round to the nearest cent instead of always rounding down.
+  Why add 0.5 first? To round to the nearest cent instead of always rounding down.
+  Negative values are rounded the same way, away from zero.
+  floor() is used instead of an (int) cast so large amounts don't overflow.
 */
 double round2(double value)
 {
-    return (int)(value * 100 + 0.5) / 100.0;
+    if (value < 0)
+    {
+        return -floor(-value * 100 + 0.5) / 100.0;
+    }
+    return floor(value * 100 + 0.5) / 100.0;
 }
 
 // Inflation: every cost price goes up by rate %.
 // If pass_to_price is 1, every selling price goes up too. 
 int apply_inflation(Business *biz, double rate, int pass_to_price)
 {
-    // checking invalid 
-    if (rate < 0 || rate > 100)
+    // check the input before changing anything
+    if (biz == NULL || rate < 0 || rate > 100)
     {
         return -1;
     }
@@ -92,8 +101,8 @@ int apply_inflation(Business *biz, double rate, int pass_to_price)
 */
 int apply_supply_disruption(Business *biz, int product_id, double percent_lost)
 {
-    // checking invalid 
-    if (percent_lost < 0 || percent_lost > 100)
+    // check the input before changing anything
+    if (biz == NULL || percent_lost < 0 || percent_lost > 100)
     {
         return -1;
     }
@@ -115,7 +124,7 @@ int apply_supply_disruption(Business *biz, int product_id, double percent_lost)
             total_lost = total_lost + lost;
         }
     }
-    else                                    // here's the case one product     
+    else                                    // only one product
     {
         int index = find_product(biz, product_id);  
         if (index == -1)
@@ -133,12 +142,12 @@ int apply_supply_disruption(Business *biz, int product_id, double percent_lost)
 }
 
 /*
-Break-even is how many units must be sold so that the profit from each unit covers the fixed costs 
-( according to Google lol ) 
-*/ 
+  Break-even: how many units must be sold so that the profit from each
+  unit covers the fixed costs (rent, salaries, ...).
+*/
 int break_even_units(const Product *p, double fixed_costs)
 {
-    if (fixed_costs < 0)
+    if (p == NULL || fixed_costs < 0)
     {
         return -1;
     }
@@ -163,6 +172,10 @@ int break_even_units(const Product *p, double fixed_costs)
      */
     double units = ceil(fixed_costs / profit_per_unit - 0.000000001);
 
+    if (units > INT_MAX)                    // too big to fit in an int
+    {
+        return -1;
+    }
     return (int)units;
 }
 
@@ -170,6 +183,11 @@ int break_even_units(const Product *p, double fixed_costs)
 double inventory_value(const Business *biz)
 {
     double total = 0.0;
+
+    if (biz == NULL)
+    {
+        return 0.0;
+    }
 
     for (int i = 0; i < biz->product_count; i++)
     {
@@ -181,9 +199,9 @@ double inventory_value(const Business *biz)
 
 // PART 2: MENUS (printing and input)
 
-/* here r what we r gonna print :
-ID, name, cost, price and stock of every product.
-"static" = can only be used inside finance.c. 
+/*
+  Prints ID, name, cost, price and stock of every product.
+  "static" = can only be used inside finance.c.
 */
 static void print_product_table(const Business *biz)
 {
@@ -204,18 +222,14 @@ static void print_product_table(const Business *biz)
 static void inflation_event(Business *biz)
 {
     double rate = read_double("Inflation rate (%): ", 0.0);
-    if (rate < 0 || rate > 100)             /* tell the user before asking more */
+    if (rate > 100)                         /* tell the user before asking more */
     {
         printf("Inflation rate must be between 0 and 100.\n");
         return;
     }
 
-    int pass = read_int("Raise selling prices too? (1 = yes, 0 = no): ", 0, 1)	;
-    while (pass != 0 && pass != 1)
-    {
-        printf("Please enter 1 or 0.\n");
-        pass = read_int("Raise selling prices too? (1 = yes, 0 = no): ", 0, 1)	;
-    }
+    /* read_int() only accepts 0 or 1 here, so no extra check is needed */
+    int pass = read_int("Raise selling prices too? (1 = yes, 0 = no): ", 0, 1);
 
     int changed = apply_inflation(biz, rate, pass);
 
@@ -241,14 +255,14 @@ static void inflation_event(Business *biz)
 // Menu option 2: supply disruption 
 static void disruption_event(Business *biz)
 {
-    int id = read_int("Product ID (0 = all): ", 0, 100);
+    int id = read_int("Product ID (0 = all): ", 0, 1000000);
     double percent = read_double("Percentage of stock lost (%): ", 0.0);
 
     int lost = apply_supply_disruption(biz, id, percent);
 
     if (lost == -1)
     {
-        if (percent < 0 || percent > 100)
+        if (percent > 100)
         {
             printf("Percentage must be between 0 and 100.\n");
         }
@@ -267,7 +281,7 @@ static void disruption_event(Business *biz)
 /* Menu option 3: break-even calculator */
 static void break_even_tool(const Business *biz)
 {
-    int id = read_int("Product ID: ", 1, 100000);
+    int id = read_int("Product ID: ", 1, 1000000);
     int index = find_product(biz, id);
 
     if (index == -1)
@@ -285,9 +299,9 @@ static void break_even_tool(const Business *biz)
 
     if (units == -1)
     {
-        if (fixed < 0)
+        if (price > cost)
         {
-            printf("Fixed costs must be 0 or more.\n");
+            printf("Fixed costs are too large to calculate.\n");
         }
         else
         {

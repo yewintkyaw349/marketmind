@@ -26,7 +26,7 @@ marketmind/
 ├── public/       inventory website (HTML, CSS, JS)
 ├── data/         business.csv: saved business data, shared by both programs
 ├── docs/         design notes and progress log
-├── tests/        finance unit tests and sample input
+├── tests/        finance unit tests and sample input for "make test"
 ├── Makefile
 └── README.md
 ```
@@ -38,20 +38,38 @@ Requires `gcc` and `make`.
 ```
 make          # build both programs: marketmind (terminal) and server (website)
 make run      # build and start the terminal program
-make test     # build and run the finance unit tests
+make test     # finance unit tests + a full sample run (uses build/test, not your data)
 make clean    # remove build files
 ```
 
-Always run the programs from the project folder, because they use the
-relative paths `data/business.csv`, `public/` and `./server`.
+The programs find the project folder from where the `.exe` file is, so you
+can double-click `marketmind.exe`, run it from VS Code, or start it from any
+folder. The data file is always `data/business.csv` in the project folder
+(the folder is created if it is missing). The program prints the full path
+of the file when it starts.
+
+`marketmind.exe` and `server.exe` in the repo are Windows builds of the
+current code. To rebuild them on Windows: `make` (needs MinGW gcc).
+
+### Main menu
+
+1. Business setup
+2. Product & inventory: view, add, update, restock, delete, open the website
+3. Economic simulation (supply and demand)
+4. Financial summary
+5. Market events: inflation, supply disruption, break-even
+6. Compare strategies: current, discount and premium price
+7. Reports: summary, save, reload, export `data/report.csv`
+0. Exit
 
 ### Saved data and sync
 
 - On start, the terminal program loads `data/business.csv` if it exists,
   so the business and all products come back after a restart.
-- It saves to the same file after every menu action and on exit.
-- Main menu option 2 saves, starts `server` and opens
-  http://127.0.0.1:8000 (the inventory website).
+- It saves the file automatically whenever the data changes (before every
+  input prompt), so closing the window with X loses nothing.
+- Main menu option 2 starts `server` and opens http://127.0.0.1:8000
+  (the inventory website).
 - The website reads the file before every request and writes it after
   every add, edit, restock or delete. The terminal reloads the file each
   time it shows the main menu, so both always show the same data.

@@ -10,6 +10,15 @@
 #include <string.h>
 #include <ctype.h>
 #include "business.h"
+#include "reports.h"   /* sync_save() */
+
+/* Business to save automatically (see enable_autosave) */
+static const Business *autosave_biz = NULL;
+
+void enable_autosave(const Business *biz)
+{
+    autosave_biz = biz;
+}
 
 void print_line(void)
 {
@@ -20,12 +29,17 @@ void read_line(const char *prompt, char *buffer, int size)
 {
     int i;
 
+    /* Every change happens between two inputs, so saving here (only if
+     * something changed) keeps data/business.csv always up to date,
+     * even if the window is closed with the X button. */
+    if (autosave_biz != NULL && sync_save(autosave_biz) < 0)
+        printf("Warning: could not save to %s\n", data_file());
+
     printf("%s", prompt);
 
     if (fgets(buffer, size, stdin) == NULL) {
         /* End of input (Ctrl+D / Ctrl+Z, or the end of a test file).
-         * Without this, read_int() would ask again forever.
-         * Data is already saved after every menu action. */
+         * Without this, read_int() would ask again forever. */
         printf("\nEnd of input. Goodbye!\n");
         exit(0);
     }
