@@ -121,6 +121,30 @@ void init_business(Business *biz)
 }
 
 
+void ask_currency(Business *biz)
+{
+    char line[64];
+
+    while (1) {
+        read_line("Currency (e.g. THB, USD, EUR): ", line, sizeof(line));
+
+        if (!has_text(line) || line[0] == ' ')
+            printf("Currency cannot be empty.\n");
+        else if (has_comma(line) || strchr(line, ' ') != NULL)
+            printf("Currency cannot contain commas or spaces.\n");
+        else if (strlen(line) >= MAX_CURRENCY)
+            printf("Use a short code of up to %d characters.\n", MAX_CURRENCY - 1);
+        else
+            break;
+    }
+
+    /* store codes in capitals: thb -> THB */
+    for (int i = 0; line[i] != '\0'; i++)
+        line[i] = (char)toupper((unsigned char)line[i]);
+    strcpy(biz->currency, line);
+}
+
+
 void setup_business(Business *biz)
 {
     if (biz->is_setup) {
@@ -154,6 +178,8 @@ void setup_business(Business *biz)
 
     } while (!has_text(biz->owner) || has_comma(biz->owner));
 
+    ask_currency(biz);
+
     biz->starting_capital = read_double("Starting capital  : ", 0.0);
 
     
@@ -163,7 +189,8 @@ void setup_business(Business *biz)
 
     printf("\nBusiness \"%s\" registered successfully!\n", biz->name);
     printf("Owner: %s\n", biz->owner);
-    printf("Starting capital: %.2f\n", biz->capital);
+    printf("Currency: %s\n", biz->currency);
+    printf("Starting capital: %.2f %s\n", biz->capital, biz->currency);
 }
 
 
@@ -175,7 +202,7 @@ void show_main_menu(const Business *biz)
     printf("     MARKETMIND - Smart Business Simulator\n");
 
     if (biz->is_setup)
-        printf("     %s | Capital: %.2f\n", biz->name, biz->capital);
+        printf("     %s | Capital: %.2f %s\n", biz->name, biz->capital, biz->currency);
     else
         printf("     No business registered yet.\n");
 

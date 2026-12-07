@@ -122,15 +122,16 @@ static void json_escape(const char *text, char *out, size_t cap) {
 
 static void send_state(socket_t s) {
     char body[40000], item[320];
-    char name[2 * MAX_NAME], owner[2 * MAX_NAME];
+    char name[2 * MAX_NAME], owner[2 * MAX_NAME], currency[2 * MAX_CURRENCY];
     int i;
     size_t used;
     json_escape(biz.name, name, sizeof(name));
     json_escape(biz.owner, owner, sizeof(owner));
+    json_escape(biz.currency, currency, sizeof(currency));
     snprintf(body, sizeof(body),
         "{\"business\":{\"name\":\"%s\",\"owner\":\"%s\","
-        "\"capital\":%.2f,\"startingCapital\":%.2f},\"products\":[",
-        name, owner, biz.capital, biz.starting_capital);
+        "\"capital\":%.2f,\"startingCapital\":%.2f,\"currency\":\"%s\"},\"products\":[",
+        name, owner, biz.capital, biz.starting_capital, currency);
     for (i = 0; i < biz.product_count; ++i) {
         Product *p = &biz.products[i];
         json_escape(p->name, name, sizeof(name));

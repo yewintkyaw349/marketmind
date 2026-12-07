@@ -40,6 +40,18 @@ int main(void)
 
     enable_autosave(&biz);       /* save whenever the data changes */
 
+    /* First start on this device: set up the business right away */
+    if (!biz.is_setup) {
+        printf("\nLet's set up your business first.\n");
+        setup_business(&biz);
+    }
+    /* Saved by an older version without a currency: ask once */
+    else if (biz.currency[0] == '\0') {
+        printf("\nWhich currency does \"%s\" use?\n", biz.name);
+        ask_currency(&biz);
+    }
+    save_now(&biz);              /* before the menu reloads the file */
+
     do {
         /* Pick up any changes made on the inventory website */
         sync_load(&biz);

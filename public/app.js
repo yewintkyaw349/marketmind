@@ -1,6 +1,11 @@
 const $ = (id) => document.getElementById(id);
 let state = null;
-const money = (n) => "฿" + Number(n).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2});
+// Formats an amount in the business's currency (falls back to "1,234.00 XYZ")
+const money = (n) => {
+  const code = (state && state.business && state.business.currency) || "THB";
+  try { return Number(n).toLocaleString("en-US", {style:"currency", currency:code}); }
+  catch (e) { return Number(n).toLocaleString("en-US", {minimumFractionDigits:2, maximumFractionDigits:2}) + " " + code; }
+};
 async function api(path, options={}) {
   const res = await fetch(path, {headers:{"Content-Type":"application/json"}, ...options});
   const data = await res.json().catch(()=>({error:"Invalid server response"}));
@@ -31,6 +36,7 @@ async function refresh() {
 function render() {
   const products = state.products || [];
   $("bizName").textContent = state.business.name;
+  $("currencyIcon").textContent = state.business.currency || "THB";
   $("capital").textContent = money(state.business.capital);
   $("productCount").textContent = products.length;
   $("totalStock").textContent = state.totalStock;

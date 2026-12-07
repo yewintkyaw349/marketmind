@@ -39,8 +39,9 @@ void business_summary(const Business *biz)
     printf("================================================\n");
     printf("  Business         : %s\n", biz->name);
     printf("  Owner            : %s\n", biz->owner);
-    printf("  Starting capital : %.2f\n", biz->starting_capital);
-    printf("  Current capital  : %.2f\n", biz->capital);
+    printf("  Currency         : %s\n", biz->currency);
+    printf("  Starting capital : %.2f %s\n", biz->starting_capital, biz->currency);
+    printf("  Current capital  : %.2f %s\n", biz->capital, biz->currency);
     printf("  Products         : %d\n", biz->product_count);
     printf("  Units in stock   : %d\n", total_stock);
     printf("================================================\n");
@@ -57,6 +58,7 @@ int export_report_csv(const Business *biz, const char *path)
 
     fprintf(fp, "Business,%s\n", biz->name);
     fprintf(fp, "Owner,%s\n", biz->owner);
+    fprintf(fp, "Currency,%s\n", biz->currency);
     fprintf(fp, "Capital,%.2f\n\n", biz->capital);
     fprintf(fp, "ID,Product,Cost,Price,Stock,Unit profit,Margin %%,Stock value\n");
 
@@ -90,8 +92,9 @@ int save_business(const Business *biz, const char *path)
         return -1;
 
     fprintf(fp, "MARKETMIND,1\n");
-    fprintf(fp, "BUSINESS,%s,%s,%.2f,%.2f\n",
-            biz->name, biz->owner, biz->starting_capital, biz->capital);
+    fprintf(fp, "BUSINESS,%s,%s,%.2f,%.2f,%s\n",
+            biz->name, biz->owner, biz->starting_capital, biz->capital,
+            biz->currency);
     for (i = 0; i < biz->product_count; i++) {
         const Product *p = &biz->products[i];
         fprintf(fp, "PRODUCT,%d,%s,%.2f,%.2f,%d,%d\n",
@@ -171,6 +174,8 @@ int load_business(Business *biz, const char *path)
             copy_name(tmp.owner, f[2]);
             tmp.starting_capital = atof(f[3]);
             tmp.capital          = atof(f[4]);
+            if (n >= 6 && strlen(f[5]) < MAX_CURRENCY)
+                strcpy(tmp.currency, f[5]);  /* older files have none */
             tmp.is_setup = 1;
         }
         else if (strcmp(f[0], "PRODUCT") == 0 && n >= 6) {

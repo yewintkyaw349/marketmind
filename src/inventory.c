@@ -28,6 +28,7 @@ void inventory_init(Business *biz) {
     memset(biz, 0, sizeof(*biz));
     strcpy(biz->name, "FreshBrew Cafe");
     strcpy(biz->owner, "Abraham");
+    strcpy(biz->currency, "THB");
     biz->starting_capital = 5000.0;
     biz->capital = 5000.0;
 
@@ -137,8 +138,8 @@ void view_products(const Business *biz)
                p->id, p->name, p->cost_price, p->selling_price, p->stock,
                p->stock < LOW_STOCK ? "LOW STOCK" : "OK");
     }
-    printf("Capital: %.2f | Low-stock products (below %d): %d\n",
-           biz->capital, LOW_STOCK, count_low_stock(biz, LOW_STOCK));
+    printf("Prices in %s | Capital: %.2f | Low-stock products (below %d): %d\n",
+           biz->currency, biz->capital, LOW_STOCK, count_low_stock(biz, LOW_STOCK));
 }
 
 /* Asks for a product name until it is valid (not empty, no commas) */
@@ -206,13 +207,14 @@ static void restock_menu(Business *biz)
         return;
     }
     units = read_int("Units to add   : ", 1, 100000);
-    printf("  Cost: %.2f (capital %.2f)\n",
-           restock_cost(&biz->products[index], units), biz->capital);
+    printf("  Cost: %.2f %s (capital %.2f %s)\n",
+           restock_cost(&biz->products[index], units), biz->currency,
+           biz->capital, biz->currency);
 
     result = restock(biz, id, units);
     if (result == 1)
-        printf("  Restocked. New stock %d, capital %.2f.\n",
-               biz->products[index].stock, biz->capital);
+        printf("  Restocked. New stock %d, capital %.2f %s.\n",
+               biz->products[index].stock, biz->capital, biz->currency);
     else if (result == -2)
         printf("  Not enough capital for this restock.\n");
     else

@@ -9,6 +9,7 @@
 #define MAX_NAME      50
 #define MAX_PRODUCTS  100
 #define LOW_STOCK     10
+#define MAX_CURRENCY  8    /* e.g. "THB", "USD" (up to 7 characters) */
 
 typedef struct {
     int id;
@@ -22,6 +23,7 @@ typedef struct {
 typedef struct {
     char name[MAX_NAME];
     char owner[MAX_NAME];
+    char currency[MAX_CURRENCY];   /* chosen at setup */
     double starting_capital;
     double capital;
     Product products[MAX_PRODUCTS];

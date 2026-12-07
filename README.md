@@ -51,6 +51,13 @@ of the file when it starts.
 `marketmind.exe` and `server.exe` in the repo are Windows builds of the
 current code. To rebuild them on Windows: `make` (needs MinGW gcc).
 
+### First start
+
+On a new device there is no `data/business.csv` (it is not stored in git),
+so the program starts with business setup: name, owner, currency
+(for example THB or USD) and starting capital. Amounts in the terminal,
+the website and the report use that currency.
+
 ### Main menu
 
 1. Business setup

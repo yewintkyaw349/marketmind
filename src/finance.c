@@ -410,6 +410,7 @@ void financial_summary(const Business *biz)
     double inventory = inventory_value(biz);
 
     print_line();
+    printf("All amounts in %s\n", biz->currency);
     printf("%-26s %12.2f\n", "Capital:", biz->capital);
     printf("%-26s %12.2f\n", "Inventory value:", inventory);
     printf("%-26s %12.2f\n", "Total assets:", biz->capital + inventory);

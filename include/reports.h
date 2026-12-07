@@ -25,7 +25,7 @@ const char *report_file(void);
 
 /* Writes the business and all products to path as CSV:
  *   MARKETMIND,1
- *   BUSINESS,name,owner,starting_capital,capital
+ *   BUSINESS,name,owner,starting_capital,capital,currency
  *   PRODUCT,id,name,cost,price,stock,units_sold
  * Returns the number of products saved, or -1 if the file can't be opened.
  * Prints nothing. */
