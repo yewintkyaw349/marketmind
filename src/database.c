@@ -4,6 +4,127 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+static MMStatus execute_sql(sqlite3 *db, const char *sql)
+{
+    char *error_message = NULL;
+
+    int result = sqlite3_exec(db, sql, NULL, NULL, &error_message);
+
+    if (result != SQLITE_OK) {
+        fprintf(stderr, "SQL error: %s\n",
+                error_message ? error_message : "Unknown error");
+
+        sqlite3_free(error_message);
+        return MM_DATABASE_ERROR;
+    }
+
+    return MM_SUCCESS;
+}
+
+static char *read_file(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+
+    if (file == NULL) {
+        fprintf(stderr, "Cannot open file: %s\n", path);
+        return NULL;
+    }
+
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return NULL;
+    }
+
+    long size = ftell(file);
+
+    if (size < 0 || fseek(file, 0, SEEK_SET) != 0) {
+        fclose(file);
+        return NULL;
+    }
+
+    char *buffer = malloc((size_t)size + 1);
+
+    if (buffer == NULL) {
+        fclose(file);
+        return NULL;
+    }
+
+    size_t bytes_read = fread(buffer, 1, (size_t)size, file);
+    fclose(file);
+
+    if (bytes_read != (size_t)size) {
+        free(buffer);
+        return NULL;
+    }
+
+    buffer[bytes_read] = '\0';
+    return buffer;
+}
+
+static int get_database_version(sqlite3 *db)
+{
+    sqlite3_stmt *statement = NULL;
+
+    int result = sqlite3_prepare_v2(
+        db,
+        "PRAGMA user_version;",
+        -1,
+        &statement,
+        NULL
+    );
+
+    if (result != SQLITE_OK) {
+        return -1;
+    }
+
+    int version = -1;
+
+    if (sqlite3_step(statement) == SQLITE_ROW) {
+        version = sqlite3_column_int(statement, 0);
+    }
+
+    sqlite3_finalize(statement);
+    return version;
+}
+
+static MMStatus apply_migration(
+    sqlite3 *db,
+    int version,
+    const char *sql
+)
+{
+    if (execute_sql(db, "BEGIN IMMEDIATE;") != MM_SUCCESS) {
+        return MM_DATABASE_ERROR;
+    }
+
+    if (execute_sql(db, sql) != MM_SUCCESS) {
+        execute_sql(db, "ROLLBACK;");
+        return MM_DATABASE_ERROR;
+    }
+
+    char version_sql[64];
+
+    snprintf(
+        version_sql,
+        sizeof(version_sql),
+        "PRAGMA user_version = %d;",
+        version
+    );
+
+    if (execute_sql(db, version_sql) != MM_SUCCESS) {
+        execute_sql(db, "ROLLBACK;");
+        return MM_DATABASE_ERROR;
+    }
+
+    if (execute_sql(db, "COMMIT;") != MM_SUCCESS) {
+        execute_sql(db, "ROLLBACK;");
+        return MM_DATABASE_ERROR;
+    }
+
+    printf("[OK] Database migrated to version %d.\n", version);
+    return MM_SUCCESS;
+}
+
 MMStatus database_open(sqlite3 **db, const char *path)
 {
     if (db == NULL || path == NULL) {
@@ -28,28 +149,13 @@ MMStatus database_open(sqlite3 **db, const char *path)
 
     sqlite3_busy_timeout(*db, 5000);
 
-    char *error_message = NULL;
-
-    result = sqlite3_exec(
-        *db,
-        "PRAGMA foreign_keys = ON;",
-        NULL,
-        NULL,
-        &error_message
-    );
-
-    if (result != SQLITE_OK) {
-        fprintf(stderr, "Foreign key setup failed: %s\n",
-                error_message ? error_message : "Unknown error");
-
-        sqlite3_free(error_message);
-        database_close(db);
-
+    if (execute_sql(*db, "PRAGMA foreign_keys = ON;") != MM_SUCCESS) {
+        sqlite3_close(*db);
+        *db = NULL;
         return MM_DATABASE_ERROR;
     }
 
     printf("[OK] Database connected.\n");
-
     return MM_SUCCESS;
 }
 
@@ -59,67 +165,64 @@ MMStatus database_initialize(sqlite3 *db, const char *schema_path)
         return MM_INVALID_INPUT;
     }
 
-    FILE *file = fopen(schema_path, "rb");
+    int version = get_database_version(db);
 
-    if (file == NULL) {
-        fprintf(stderr, "Cannot open schema file: %s\n", schema_path);
-        return MM_ERROR;
-    }
-
-    if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
-        return MM_ERROR;
-    }
-
-    long file_size = ftell(file);
-
-    if (file_size < 0 || fseek(file, 0, SEEK_SET) != 0) {
-        fclose(file);
-        return MM_ERROR;
-    }
-
-    char *sql = malloc((size_t)file_size + 1);
-
-    if (sql == NULL) {
-        fclose(file);
-        return MM_ERROR;
-    }
-
-    size_t bytes_read = fread(sql, 1, (size_t)file_size, file);
-
-    fclose(file);
-
-    if (bytes_read != (size_t)file_size) {
-        free(sql);
-        return MM_ERROR;
-    }
-
-    sql[bytes_read] = '\0';
-
-    char *error_message = NULL;
-
-    int result = sqlite3_exec(
-        db,
-        sql,
-        NULL,
-        NULL,
-        &error_message
-    );
-
-    if (result != SQLITE_OK) {
-        fprintf(stderr, "Schema initialization failed: %s\n",
-                error_message ? error_message : "Unknown error");
-
-        sqlite3_free(error_message);
-        free(sql);
-
+    if (version < 0) {
         return MM_DATABASE_ERROR;
     }
 
-    free(sql);
+    /* Version 1: Initial database schema */
+    if (version == 0) {
+        char *schema = read_file(schema_path);
 
-    printf("[OK] Database schema initialized.\n");
+        if (schema == NULL) {
+            return MM_ERROR;
+        }
 
+        MMStatus status = apply_migration(db, 1, schema);
+        free(schema);
+
+        if (status != MM_SUCCESS) {
+            return status;
+        }
+
+        version = 1;
+    }
+
+    /* Version 2: User authentication sessions */
+    static const char migration_2[] =
+        "CREATE TABLE sessions ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "user_id INTEGER NOT NULL,"
+        "token_hash BLOB NOT NULL UNIQUE "
+        "CHECK(length(token_hash) = 32),"
+        "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "expires_at INTEGER NOT NULL,"
+        "revoked_at INTEGER,"
+        "FOREIGN KEY(user_id) REFERENCES users(id) "
+        "ON DELETE CASCADE"
+        ");"
+
+        "CREATE INDEX idx_sessions_user_id "
+        "ON sessions(user_id);";
+
+    if (version < 2) {
+        if (apply_migration(db, 2, migration_2) != MM_SUCCESS) {
+            return MM_DATABASE_ERROR;
+        }
+
+        version = 2;
+    }
+
+    if (version > 2) {
+        fprintf(stderr,
+                "Database version %d is newer than this application supports.\n",
+                version);
+
+        return MM_ERROR;
+    }
+
+    printf("[OK] Database schema is up to date (version %d).\n", version);
     return MM_SUCCESS;
 }
 

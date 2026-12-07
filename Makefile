@@ -1,13 +1,14 @@
 CC = gcc
 
 CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Iinclude
-CFLAGS += $(shell pkg-config --cflags sqlite3)
 
-LDLIBS = $(shell pkg-config --libs sqlite3)
+
+LDLIBS = $(shell pkg-config --libs sqlite3 libsodium)
+CFLAGS += $(shell pkg-config --cflags sqlite3 libsodium)
 
 TARGET = marketmind.exe
 
-SOURCES = src/main.c src/database.c
+SOURCES = src/main.c src/database.c src/auth.c
 
 all: $(TARGET)
 
@@ -18,6 +19,6 @@ run: $(TARGET)
 	./$(TARGET)
 
 clean:
-	rm -f $(TARGET) *.o src/*.o
+	rm -f $(TARGET) sodium_test.exe *.o src/*.o
 
 .PHONY: all run clean
