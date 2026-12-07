@@ -1,93 +1,93 @@
-/*
- * inventory.c - Product & Inventory Management
- * Module owner: Abraham Hang Subba (69070503491)
- *
- * Status: add and view are working, stock tracking is in place.
- * Update and restock are still being implemented.
- */
-#include <stdio.h>
 #include "inventory.h"
+#include <string.h>
 
-int find_product(const Business *biz, int id)
-{
+void inventory_init(Business *biz) {
+    memset(biz, 0, sizeof(*biz));
+    strcpy(biz->name, "FreshBrew Cafe");
+    strcpy(biz->owner, "Abraham");
+    biz->starting_capital = 5000.0;
+    biz->capital = 5000.0;
+
+    biz->product_count = 2;
+    biz->products[0] = (Product){1, "Coffee Beans", 4.50, 8.00, 120};
+    biz->products[1] = (Product){2, "Milk Tea", 2.00, 4.50, 8};
+}
+
+int find_product(const Business *biz, int id) {
     int i;
-    for (i = 0; i < biz->product_count; i++)
-        if (biz->products[i].id == id)
-            return i;
+    for (i = 0; i < biz->product_count; ++i) {
+        if (biz->products[i].id == id) return i;
+    }
     return -1;
 }
 
-int add_product(Business *biz)
-{
-    Product *p;
+double restock_cost(const Product *p, int units) {
+    return p->cost_price * units;
+}
 
-    if (biz->product_count >= MAX_PRODUCTS) {
-        printf("  Product list is full.\n");
-        return 0;
-    }
+int restock(Business *biz, int id, int units) {
+    int index;
+    double cost;
 
-    p = &biz->products[biz->product_count];
-    p->id = biz->product_count + 1;
+    if (units <= 0) return -1;
+    index = find_product(biz, id);
+    if (index < 0) return 0;
 
-    read_line("Product name   : ", p->name, MAX_NAME);
-    p->cost_price    = read_double("Cost price     : ", 0.01);
-    p->selling_price = read_double("Selling price  : ", 0.01);
-    if (p->selling_price < p->cost_price)
-        printf("  Warning: selling price is below cost price.\n");
-    p->stock = read_int("Initial stock  : ", 0, 100000);
+    cost = restock_cost(&biz->products[index], units);
+    if (cost > biz->capital) return -2;
 
-    biz->product_count++;
-    printf("  Product #%d \"%s\" added.\n", p->id, p->name);
+    biz->products[index].stock += units;
+    biz->capital -= cost;
     return 1;
 }
 
-void view_products(const Business *biz)
-{
-    int i;
-
-    if (biz->product_count == 0) {
-        printf("  No products yet.\n");
-        return;
+int count_low_stock(const Business *biz, int threshold) {
+    int i, count = 0;
+    for (i = 0; i < biz->product_count; ++i) {
+        if (biz->products[i].stock < threshold) ++count;
     }
-
-    printf("\n%-4s %-18s %10s %10s %8s\n", "ID", "Name", "Cost", "Price", "Stock");
-    print_line();
-    for (i = 0; i < biz->product_count; i++) {
-        const Product *p = &biz->products[i];
-        printf("%-4d %-18s %10.2f %10.2f %8d\n",
-               p->id, p->name, p->cost_price, p->selling_price, p->stock);
-    }
+    return count;
 }
 
-void update_product(Business *biz)
-{
-    /* TODO (week 3): let the user change name, cost and selling price */
-    (void)biz;
-    printf("  [Update product is still in development]\n");
+int add_product(Business *biz, const char *name, double cost,
+                double price, int stock) {
+    int i, max_id = 0;
+    Product *p;
+    if (!name || !name[0] || strlen(name) >= MAX_NAME ||
+        strchr(name, ',') || cost < 0.01 || price < 0.01 ||
+        stock < 0 || biz->product_count >= MAX_PRODUCTS) return 0;
+
+    for (i = 0; i < biz->product_count; ++i)
+        if (biz->products[i].id > max_id) max_id = biz->products[i].id;
+
+    p = &biz->products[biz->product_count++];
+    p->id = max_id + 1;
+    strcpy(p->name, name);
+    p->cost_price = cost;
+    p->selling_price = price;
+    p->stock = stock;
+    return p->id;
 }
 
-void restock_product(Business *biz)
-{
-    /* TODO (week 3): add units and deduct restock cost from capital */
-    (void)biz;
-    printf("  [Restock is still in development]\n");
+int update_product(Business *biz, int id, const char *name,
+                   double cost, double price) {
+    int index = find_product(biz, id);
+    Product *p;
+    if (index < 0) return 0;
+    if (!name || !name[0] || strlen(name) >= MAX_NAME ||
+        strchr(name, ',') || cost < 0.01 || price < 0.01) return -1;
+    p = &biz->products[index];
+    strcpy(p->name, name);
+    p->cost_price = cost;
+    p->selling_price = price;
+    return 1;
 }
 
-void inventory_menu(Business *biz)
-{
-    int choice;
-
-    do {
-        printf("\n-- Product & Inventory --\n");
-        printf(" 1. Add product\n 2. View products\n");
-        printf(" 3. Update product\n 4. Restock product\n 0. Back\n");
-        choice = read_int("Choice: ", 0, 4);
-
-        switch (choice) {
-        case 1: add_product(biz);     break;
-        case 2: view_products(biz);   break;
-        case 3: update_product(biz);  break;
-        case 4: restock_product(biz); break;
-        }
-    } while (choice != 0);
+int delete_product(Business *biz, int id) {
+    int i, index = find_product(biz, id);
+    if (index < 0) return 0;
+    for (i = index; i < biz->product_count - 1; ++i)
+        biz->products[i] = biz->products[i + 1];
+    --biz->product_count;
+    return 1;
 }
