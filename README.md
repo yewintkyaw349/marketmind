@@ -26,7 +26,7 @@ marketmind/
 ├── public/       inventory website (HTML, CSS, JS)
 ├── data/         business.csv: saved business data, shared by both programs
 ├── docs/         design notes and progress log
-├── tests/        finance unit tests and sample input
+├── tests/        finance unit tests and sample input for "make test"
 ├── Makefile
 └── README.md
 ```
@@ -38,7 +38,7 @@ Requires `gcc` and `make`.
 ```
 make          # build both programs: marketmind (terminal) and server (website)
 make run      # build and start the terminal program
-make test     # build and run the finance unit tests
+make test     # finance unit tests + a full sample run (uses build/test, not your data)
 make clean    # remove build files
 ```
 
@@ -50,6 +50,17 @@ of the file when it starts.
 
 `marketmind.exe` and `server.exe` in the repo are Windows builds of the
 current code. To rebuild them on Windows: `make` (needs MinGW gcc).
+
+### Main menu
+
+1. Business setup
+2. Product & inventory: view, add, update, restock, delete, open the website
+3. Economic simulation (supply and demand)
+4. Financial summary
+5. Market events: inflation, supply disruption, break-even
+6. Compare strategies: current, discount and premium price
+7. Reports: summary, save, reload, export `data/report.csv`
+0. Exit
 
 ### Saved data and sync
 

@@ -110,20 +110,34 @@ static int json_string(const char *body, const char *key, char *out, size_t cap)
     return 1;
 }
 
+/* Copies text into out with " and \ escaped, so it is safe inside JSON */
+static void json_escape(const char *text, char *out, size_t cap) {
+    size_t n = 0;
+    for (; *text != '\0' && n + 2 < cap; ++text) {
+        if (*text == '"' || *text == '\\') out[n++] = '\\';
+        if ((unsigned char)*text >= 32) out[n++] = *text;
+    }
+    out[n] = '\0';
+}
+
 static void send_state(socket_t s) {
-    char body[24000], item[256];
+    char body[40000], item[320];
+    char name[2 * MAX_NAME], owner[2 * MAX_NAME];
     int i;
     size_t used;
+    json_escape(biz.name, name, sizeof(name));
+    json_escape(biz.owner, owner, sizeof(owner));
     snprintf(body, sizeof(body),
         "{\"business\":{\"name\":\"%s\",\"owner\":\"%s\","
         "\"capital\":%.2f,\"startingCapital\":%.2f},\"products\":[",
-        biz.name, biz.owner, biz.capital, biz.starting_capital);
+        name, owner, biz.capital, biz.starting_capital);
     for (i = 0; i < biz.product_count; ++i) {
         Product *p = &biz.products[i];
+        json_escape(p->name, name, sizeof(name));
         snprintf(item, sizeof(item),
             "%s{\"id\":%d,\"name\":\"%s\",\"cost\":%.2f,"
             "\"price\":%.2f,\"stock\":%d,\"status\":\"%s\"}",
-            i ? "," : "", p->id, p->name, p->cost_price,
+            i ? "," : "", p->id, name, p->cost_price,
             p->selling_price, p->stock, p->stock < LOW_STOCK ? "LOW" : "OK");
         used = strlen(body);
         if (used + strlen(item) + 4 < sizeof(body)) strcat(body, item);
@@ -226,6 +240,10 @@ static void serve_static(socket_t s, const char *path) {
     }
     snprintf(filename, sizeof(filename), "%s/public%s", app_root(), relative);
     fp = fopen(filename, "rb");
+    if (!fp) {   /* data folder moved (MARKETMIND_HOME): try next to the .exe */
+        snprintf(filename, sizeof(filename), "%s/public%s", exe_dir(), relative);
+        fp = fopen(filename, "rb");
+    }
     if (!fp) { reply(s, 404, "text/plain", "File not found"); return; }
     n = fread(body, 1, sizeof(body) - 1, fp);
     fclose(fp);

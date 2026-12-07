@@ -15,6 +15,14 @@
 void reports_menu(Business *biz);
 void business_summary(const Business *biz);
 
+/* Writes a per-product report (cost, price, stock, unit profit, margin,
+ * stock value) plus totals to path as CSV, for Excel / Google Sheets.
+ * Returns the number of products written, or -1 if the file can't be opened. */
+int  export_report_csv(const Business *biz, const char *path);
+
+/* Full path of the report file: <project folder>/data/report.csv */
+const char *report_file(void);
+
 /* Writes the business and all products to path as CSV:
  *   MARKETMIND,1
  *   BUSINESS,name,owner,starting_capital,capital
@@ -39,7 +47,8 @@ int  load_business(Business *biz, const char *path);
 const char *exe_dir(void);
 
 /* Project folder: the folder (next to or above the .exe) that has
- * data/ or public/ in it. Its data/ folder is created if missing. */
+ * data/ or public/ in it. Its data/ folder is created if missing.
+ * The environment variable MARKETMIND_HOME overrides it. */
 const char *app_root(void);
 
 /* Full path of the save file: <project folder>/data/business.csv */

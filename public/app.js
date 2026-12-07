@@ -12,6 +12,12 @@ function toast(message) {
   $("toast").classList.add("show");
   setTimeout(()=>$("toast").classList.remove("show"), 2600);
 }
+function setGreeting() {
+  const now = new Date(), h = now.getHours();
+  $("greeting").textContent = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  $("today").textContent = now.toLocaleDateString("en-US", {weekday:"long"}).toUpperCase() + ", BUSINESS OVERVIEW";
+}
+setGreeting();
 async function refresh() {
   try {
     state = await api("/api/state");

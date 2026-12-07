@@ -57,9 +57,16 @@ $(TERMINAL): $(TERMINAL_SRC) $(HEADERS)
 run: all
 	./$(TERMINAL)
 
-# Build and run automated tests
-test: $(TEST)
+# Build and run automated tests:
+#  1. finance unit tests
+#  2. a full run of the terminal program with tests/sample_input.txt,
+#     using a fresh data folder (build/test) so your real data is not touched
+test: $(TEST) $(TERMINAL)
 	./$(TEST)
+	$(RM) $(BUILD)/test
+	$(MKDIR) $(BUILD)/test/data
+	MARKETMIND_HOME=$(BUILD)/test ./$(TERMINAL) < tests/sample_input.txt > $(BUILD)/test/output.txt
+	@echo "Sample run OK. Output: $(BUILD)/test/output.txt, saved data: $(BUILD)/test/data/business.csv"
 
 $(TEST): $(TEST_SRC) $(HEADERS)
 	$(CC) $(CFLAGS) $(TEST_SRC) -o $@ -lm

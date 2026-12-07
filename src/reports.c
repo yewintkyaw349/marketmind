@@ -2,8 +2,9 @@
  * reports.c - Data Management & Reporting
  * Module owner: Ye Wint Kyaw (69070503458)
  *
- * Business summary, and saving/loading all business data to a CSV file
- * so the terminal program and the inventory website share the same data.
+ * Business summary, CSV report export, and saving/loading all business
+ * data to data/business.csv so the terminal program and the inventory
+ * website share the same data.
  */
 #ifndef _WIN32
 #define _XOPEN_SOURCE 700   /* readlink() and mkdir() with -std=c99 */
@@ -43,6 +44,41 @@ void business_summary(const Business *biz)
     printf("  Products         : %d\n", biz->product_count);
     printf("  Units in stock   : %d\n", total_stock);
     printf("================================================\n");
+}
+
+int export_report_csv(const Business *biz, const char *path)
+{
+    int i, total_stock = 0;
+    double total_value = 0.0, total_profit = 0.0;
+    FILE *fp = fopen(path, "w");
+
+    if (fp == NULL)
+        return -1;
+
+    fprintf(fp, "Business,%s\n", biz->name);
+    fprintf(fp, "Owner,%s\n", biz->owner);
+    fprintf(fp, "Capital,%.2f\n\n", biz->capital);
+    fprintf(fp, "ID,Product,Cost,Price,Stock,Unit profit,Margin %%,Stock value\n");
+
+    for (i = 0; i < biz->product_count; i++) {
+        const Product *p = &biz->products[i];
+        double unit_profit = p->selling_price - p->cost_price;
+        double margin = (p->selling_price > 0) ? unit_profit / p->selling_price * 100.0 : 0.0;
+        double value = p->cost_price * p->stock;
+
+        fprintf(fp, "%d,%s,%.2f,%.2f,%d,%.2f,%.2f,%.2f\n",
+                p->id, p->name, p->cost_price, p->selling_price, p->stock,
+                unit_profit, margin, value);
+        total_stock  += p->stock;
+        total_value  += value;
+        total_profit += unit_profit * p->stock;
+    }
+
+    fprintf(fp, "\nTotal stock,%d\n", total_stock);
+    fprintf(fp, "Inventory value,%.2f\n", total_value);
+    fprintf(fp, "Profit if all stock sold,%.2f\n", total_profit);
+    fclose(fp);
+    return biz->product_count;
 }
 
 int save_business(const Business *biz, const char *path)
@@ -239,10 +275,16 @@ const char *app_root(void)
     if (root[0] != '\0')
         return root;
 
+    /* 0. MARKETMIND_HOME, if set, wins (used by "make test" so the
+     *    sample run never touches your real data) */
+    if (getenv("MARKETMIND_HOME") != NULL &&
+        strlen(getenv("MARKETMIND_HOME")) < sizeof root)
+        strcpy(root, getenv("MARKETMIND_HOME"));
+
     /* 1. the .exe folder, then up to 2 folders above it
      *    (VS Code and IDEs often put the .exe in output/ or build/) */
     strcpy(try_dir, exe_dir());
-    for (up = 0; up <= 2; up++) {
+    for (up = 0; up <= 2 && root[0] == '\0'; up++) {
         if (is_project_dir(try_dir)) {
             strcpy(root, try_dir);
             break;
@@ -275,6 +317,15 @@ const char *data_file(void)
 
     if (path[0] == '\0')
         snprintf(path, sizeof path, "%s/%s", app_root(), SAVE_FILE);
+    return path;
+}
+
+const char *report_file(void)
+{
+    static char path[MAX_PATH_LEN + 32] = "";
+
+    if (path[0] == '\0')
+        snprintf(path, sizeof path, "%s/%s", app_root(), REPORT_FILE);
     return path;
 }
 
@@ -318,8 +369,8 @@ void reports_menu(Business *biz)
 
     printf("\n-- Reports --\n");
     printf(" 1. Business summary\n 2. Save business data\n");
-    printf(" 3. Reload data from file\n 0. Back\n");
-    choice = read_int("Choice: ", 0, 3);
+    printf(" 3. Reload data from file\n 4. Export report (CSV)\n 0. Back\n");
+    choice = read_int("Choice: ", 0, 4);
 
     if (choice == 1) {
         business_summary(biz);
@@ -337,5 +388,12 @@ void reports_menu(Business *biz)
             printf("  No saved data found in %s.\n", data_file());
         else
             printf("  Loaded \"%s\" with %d product(s).\n", biz->name, n);
+    }
+    else if (choice == 4) {
+        n = export_report_csv(biz, report_file());
+        if (n < 0)
+            printf("  Could not write %s.\n", report_file());
+        else
+            printf("  Report with %d product(s) written to %s\n", n, report_file());
     }
 }
