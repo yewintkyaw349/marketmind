@@ -4,3 +4,4 @@ marketmind
 data/*.dat
 server
 test_finance
+data/*.csv
