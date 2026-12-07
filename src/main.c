@@ -12,6 +12,7 @@
 #include "simulation.h"
 #include "finance.h"
 #include "reports.h"
+#include "currency.h"
 
 /* MarketMind logo, shown on the start screen */
 static const char *LOGO[] = {
@@ -84,9 +85,9 @@ int main(void)
 
         show_main_menu(&biz);
 
-        choice = read_int("Select an option: ", 0, 7);
+        choice = read_int("Select an option: ", 0, 8);
 
-        if (choice >= 2 && choice <= 7 && !biz.is_setup) {
+        if (choice >= 2 && choice <= 8 && !biz.is_setup) {
             printf("\nPlease complete business setup first (option 1).\n");
             continue;
         }
@@ -119,6 +120,10 @@ int main(void)
 
             case 7:
                 reports_menu(&biz);
+                break;
+
+            case 8:
+                currency_menu(&biz);
                 break;
 
             case 0:

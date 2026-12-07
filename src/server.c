@@ -1,5 +1,6 @@
 #include "inventory.h"
 #include "reports.h"   /* load_business(), save_business(), SAVE_FILE */
+#include "currency.h"  /* exchange rates and import forecast */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -161,6 +162,136 @@ static void send_state(socket_t s) {
     reply(s, 200, "application/json; charset=utf-8", body);
 }
 
+/* ------------------------------------------------------------------
+ * Currency API (works for any pair; home = the business currency)
+ * ---------------------------------------------------------------- */
+
+/* Business currency as a 3-letter code, or "" if it is not one */
+static void home_currency(char out[CODE_LEN])
+{
+    if (!normalize_code(biz.currency, out))
+        out[0] = '\0';
+}
+
+/* GET /api/currencies -> {"home":"THB","currencies":[{"code","name"}]} */
+static void send_currencies(socket_t s)
+{
+    char body[4096], item[96], home[CODE_LEN];
+    int i;
+
+    home_currency(home);
+    snprintf(body, sizeof(body), "{\"home\":\"%s\",\"currencies\":[", home);
+    for (i = 0; i < CURRENCY_COUNT; i++) {
+        snprintf(item, sizeof(item), "%s{\"code\":\"%s\",\"name\":\"%s\"}",
+                 i ? "," : "", CURRENCIES[i].code, CURRENCIES[i].name);
+        if (strlen(body) + strlen(item) + 4 < sizeof(body))
+            strcat(body, item);
+    }
+    strcat(body, "]}");
+    reply(s, 200, "application/json; charset=utf-8", body);
+}
+
+/* POST /api/currency/convert {"from":"USD","to":"THB","amount":100} */
+static void send_conversion(socket_t s, const char *body)
+{
+    char from_in[16], to_in[16], from[CODE_LEN], to[CODE_LEN], out[256];
+    double amount, rate;
+    int source;
+
+    if (!json_string(body, "from", from_in, sizeof(from_in)) ||
+        !json_string(body, "to", to_in, sizeof(to_in)) ||
+        !normalize_code(from_in, from) || !normalize_code(to_in, to)) {
+        reply(s, 400, "application/json",
+              "{\"error\":\"Use 3-letter currency codes, e.g. USD\"}");
+        return;
+    }
+    if (!json_number(body, "amount", &amount) || !(amount >= 0)) {
+        reply(s, 400, "application/json", "{\"error\":\"Invalid amount\"}");
+        return;
+    }
+
+    source = get_exchange_rate(from, to, &rate);
+    if (source == 0) {
+        reply(s, 404, "application/json",
+              "{\"error\":\"No rate found. Check the codes or your internet connection.\"}");
+        return;
+    }
+
+    snprintf(out, sizeof(out),
+             "{\"from\":\"%s\",\"to\":\"%s\",\"amount\":%.2f,\"rate\":%.6f,"
+             "\"result\":%.2f,\"offline\":%s}",
+             from, to, amount, rate, convert_currency(amount, rate),
+             source == 2 ? "true" : "false");
+    reply(s, 200, "application/json; charset=utf-8", out);
+}
+
+/* POST /api/currency/forecast {"foreign":"USD","home":"THB","amount":20000,"days":60}
+ * ("home" is optional: the business currency is used) */
+static void send_forecast(socket_t s, const char *body)
+{
+    static HistoricalRate rates[MAX_RATES];
+    static char out[40000];
+    ImportForecast f;
+    char foreign_in[16], home_in[16], foreign[CODE_LEN], home[CODE_LEN];
+    char item[96];
+    double amount, days_in;
+    int days, count, i;
+
+    if (!json_string(body, "home", home_in, sizeof(home_in)) ||
+        !normalize_code(home_in, home))
+        home_currency(home);
+
+    if (!json_string(body, "foreign", foreign_in, sizeof(foreign_in)) ||
+        !normalize_code(foreign_in, foreign) || home[0] == '\0') {
+        reply(s, 400, "application/json",
+              "{\"error\":\"Use 3-letter currency codes, e.g. USD\"}");
+        return;
+    }
+    if (strcmp(foreign, home) == 0) {
+        reply(s, 400, "application/json",
+              "{\"error\":\"Pick a supplier currency different from your business currency\"}");
+        return;
+    }
+    if (!json_number(body, "amount", &amount) || !(amount >= 0)) {
+        reply(s, 400, "application/json", "{\"error\":\"Invalid import amount\"}");
+        return;
+    }
+    days = json_number(body, "days", &days_in) ? (int)days_in : 60;
+    if (days < 7)   days = 7;
+    if (days > 365) days = 365;
+
+    count = forecast_import_cost(foreign, home, days, amount,
+                                 rates, MAX_RATES, &f);
+    if (count == 0) {
+        reply(s, 404, "application/json",
+              "{\"error\":\"No rates found for this pair. Check your internet connection.\"}");
+        return;
+    }
+
+    snprintf(out, sizeof(out),
+             "{\"foreign\":\"%s\",\"home\":\"%s\",\"offline\":%s,\"count\":%d,"
+             "\"firstDate\":\"%s\",\"lastDate\":\"%s\","
+             "\"firstRate\":%.6f,\"currentRate\":%.6f,\"averageRate\":%.6f,"
+             "\"lowRate\":%.6f,\"highRate\":%.6f,\"changePct\":%.4f,"
+             "\"trend\":\"%s\",\"period\":%d,\"forecastRate\":%.6f,"
+             "\"amount\":%.2f,\"currentCost\":%.2f,\"forecastCost\":%.2f,"
+             "\"impact\":%.2f,\"history\":[",
+             f.foreign, f.home, f.from_cache ? "true" : "false", f.count,
+             f.first_date, f.last_date, f.first_rate, f.latest_rate,
+             f.average_rate, f.low_rate, f.high_rate, f.change_pct,
+             f.trend, f.period, f.forecast_rate, f.amount, f.current_cost,
+             f.forecast_cost, f.impact);
+
+    for (i = 0; i < count; i++) {
+        snprintf(item, sizeof(item), "%s{\"date\":\"%s\",\"rate\":%.6f}",
+                 i ? "," : "", rates[i].date, rates[i].rate);
+        if (strlen(out) + strlen(item) + 4 < sizeof(out))
+            strcat(out, item);
+    }
+    strcat(out, "]}");
+    reply(s, 200, "application/json; charset=utf-8", out);
+}
+
 static void handle_api(socket_t s, const char *method, const char *path,
                        const char *body) {
     double idv, unitsv, cost, price;
@@ -171,6 +302,15 @@ static void handle_api(socket_t s, const char *method, const char *path,
 
     if (strcmp(method, "GET") == 0 && strcmp(path, "/api/state") == 0) {
         send_state(s); return;
+    }
+    if (strcmp(method, "GET") == 0 && strcmp(path, "/api/currencies") == 0) {
+        send_currencies(s); return;
+    }
+    if (strcmp(method, "POST") == 0 && strcmp(path, "/api/currency/convert") == 0) {
+        send_conversion(s, body); return;
+    }
+    if (strcmp(method, "POST") == 0 && strcmp(path, "/api/currency/forecast") == 0) {
+        send_forecast(s, body); return;
     }
     if (strcmp(method, "POST") == 0 && strcmp(path, "/api/restock") == 0) {
         if (!json_number(body, "id", &idv) ||

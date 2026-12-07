@@ -197,8 +197,7 @@ void setup_business(Business *biz)
 void show_main_menu(const Business *biz)
 {
     printf("\n");
-    print_line();
-
+    printf("================================================\n");
     printf("     MARKETMIND - Smart Business Simulator\n");
 
     if (biz->is_setup)
@@ -206,16 +205,20 @@ void show_main_menu(const Business *biz)
     else
         printf("     No business registered yet.\n");
 
-    print_line();
+    printf("================================================\n");
 
-    printf(" 1. Business setup\n");
-    printf(" 2. Product & inventory\n");
-    printf(" 3. Economic simulation\n");
-    printf(" 4. Financial summary\n");
-    printf(" 5. Market events\n");
-    printf(" 6. Compare strategies\n");
-    printf(" 7. Reports\n");
-    printf(" 0. Exit\n");
+    printf("  BUSINESS\n");
+    printf("   1. Business setup\n");
+    printf("   2. Product & inventory\n");
+    printf("  ANALYSIS\n");
+    printf("   3. Economic simulation\n");
+    printf("   4. Financial summary\n");
+    printf("   5. Market events\n");
+    printf("   6. Compare strategies\n");
+    printf("  DATA & TOOLS\n");
+    printf("   7. Reports\n");
+    printf("   8. Currency exchange & import forecast\n");
+    printf("\n   0. Exit\n");
 
     print_line();
 }

@@ -22,14 +22,18 @@ BUILD = build
 # The web server needs inventory (products), reports (CSV load/save)
 # and business (shared input helpers).
 TERMINAL_SRC = $(filter-out src/server.c,$(wildcard src/*.c))
-SERVER_SRC   = src/server.c src/inventory.c src/reports.c src/business.c
+SERVER_SRC   = src/server.c src/inventory.c src/reports.c src/business.c \
+               src/currency.c
 TEST_SRC     = tests/test_finance.c src/finance.c
+CURRENCY_TEST_SRC = tests/test_currency.c src/currency.c src/reports.c \
+                    src/business.c
 HEADERS      = $(wildcard include/*.h)
 
 # Executables
 SERVER = server$(EXE)
 TERMINAL = marketmind$(EXE)
 TEST = test_finance$(EXE)
+CURRENCY_TEST = test_currency$(EXE)
 
 .PHONY: all run test clean
 
@@ -59,17 +63,22 @@ run: all
 
 # Build and run automated tests:
 #  1. finance unit tests
-#  2. a full run of the terminal program with tests/sample_input.txt,
+#  2. currency unit tests (offline: no internet needed)
+#  3. a full run of the terminal program with tests/sample_input.txt,
 #     using a fresh data folder (build/test) so your real data is not touched
-test: $(TEST) $(TERMINAL)
+test: $(TEST) $(CURRENCY_TEST) $(TERMINAL)
 	./$(TEST)
 	$(RM) $(BUILD)/test
 	$(MKDIR) $(BUILD)/test/data
+	MARKETMIND_HOME=$(BUILD)/test ./$(CURRENCY_TEST)
 	MARKETMIND_HOME=$(BUILD)/test ./$(TERMINAL) < tests/sample_input.txt > $(BUILD)/test/output.txt
 	@echo "Sample run OK. Output: $(BUILD)/test/output.txt, saved data: $(BUILD)/test/data/business.csv"
 
 $(TEST): $(TEST_SRC) $(HEADERS)
 	$(CC) $(CFLAGS) $(TEST_SRC) -o $@ -lm
+
+$(CURRENCY_TEST): $(CURRENCY_TEST_SRC) $(HEADERS)
+	$(CC) $(CFLAGS) $(CURRENCY_TEST_SRC) -o $@ -lm
 
 # Create build directory if needed
 $(BUILD):
@@ -79,4 +88,5 @@ $(BUILD):
 # marketmind.exe and server.exe are kept in git so the program runs
 # without compiling, so "make clean" does not delete them.
 clean:
-	$(RM) $(BUILD) server marketmind test_finance test_finance.exe
+	$(RM) $(BUILD) server marketmind test_finance test_finance.exe \
+		test_currency test_currency.exe

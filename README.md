@@ -26,7 +26,7 @@ marketmind/
 ├── public/       inventory website (HTML, CSS, JS)
 ├── data/         business.csv: saved business data, shared by both programs
 ├── docs/         design notes and progress log
-├── tests/        finance unit tests and sample input for "make test"
+├── tests/        finance + currency unit tests and sample input for "make test"
 ├── Makefile
 └── README.md
 ```
@@ -38,7 +38,7 @@ Requires `gcc` and `make`.
 ```
 make          # build both programs: marketmind (terminal) and server (website)
 make run      # build and start the terminal program
-make test     # finance unit tests + a full sample run (uses build/test, not your data)
+make test     # finance + currency unit tests + a full sample run (uses build/test, not your data)
 make clean    # remove build files
 ```
 
@@ -67,7 +67,34 @@ the website and the report use that currency.
 5. Market events: inflation, supply disruption, break-even
 6. Compare strategies: current, discount and premium price
 7. Reports: summary, save, reload, export `data/report.csv`
+8. Currency exchange & import forecast
 0. Exit
+
+### Currency exchange & import forecast
+
+Works for any currency pair. The business currency (chosen at setup) is the
+"home" currency; you pick the currency your supplier is paid in.
+
+- Convert between any two 3-letter codes (USD, EUR, JPY, CNY, THB, ...).
+- Forecast: downloads the daily rates for the last 7-365 days, shows the
+  first/latest/average/low/high rate, the % change and trend, and a 7-day
+  moving-average forecast of the next rate. It then shows what an import
+  amount (in the supplier currency) costs today and at the forecast rate.
+- The website has the same tools on its Currency page, with charts.
+
+Rates come from the free Frankfurter API (https://frankfurter.dev). They are
+downloaded with the `curl` command that Windows 10/11, macOS and Linux
+already have, so no extra library is needed to build. Each download is
+saved as `data/rates_<SUPPLIER>_<HOME>.csv` and used when there is no
+internet; `data/rates_USD_THB.csv` is included as a sample.
+
+### Website
+
+`server` serves http://127.0.0.1:8000 with three pages: Overview (capital,
+stock value, stock chart, low-stock alerts, quick restock), Inventory
+(search, filter, sort, add/edit/delete, restock) and Currency (converter
+and import forecast charts). The moon/sun button in the sidebar switches
+dark mode; the choice is remembered in the browser.
 
 ### Saved data and sync
 

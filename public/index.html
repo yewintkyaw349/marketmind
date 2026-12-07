@@ -4,6 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>MarketMind — Business Dashboard</title>
+  <!-- Set the theme before the page draws, so dark mode does not flash -->
+  <script>
+    (function () {
+      var saved = localStorage.getItem("mm-theme");
+      var dark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+  </script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -11,39 +19,146 @@
     <aside class="sidebar">
       <div class="brand"><div class="brand-mark">M</div><div><strong>MarketMind</strong><small>BUSINESS OS</small></div></div>
       <div class="nav-label">WORKSPACE</div>
-      <a class="nav-item active" href="#"><span>▦</span> Overview</a>
-      <a class="nav-item" href="#inventory"><span>▤</span> Inventory</a>
-      <a class="nav-item" href="#analytics"><span>◷</span> Analytics</a>
-      <div class="sidebar-bottom"><div class="avatar">MM</div><div><strong id="bizName">FreshBrew Cafe</strong><small>Business account</small></div></div>
+      <nav>
+        <a class="nav-item" href="#overview" data-page="overview"><span>▦</span><b>Overview</b></a>
+        <a class="nav-item" href="#inventory" data-page="inventory"><span>▤</span><b>Inventory</b></a>
+        <a class="nav-item" href="#currency" data-page="currency"><span>⇄</span><b>Currency</b></a>
+      </nav>
+      <button class="theme-toggle" id="themeToggle" type="button" aria-label="Switch dark mode">
+        <span class="theme-icon" id="themeIcon">☾</span><b id="themeLabel">Dark mode</b>
+      </button>
+      <div class="sidebar-bottom"><div class="avatar" id="avatar">MM</div><div><strong id="bizName">My business</strong><small id="bizOwner">Business account</small></div></div>
     </aside>
 
     <main class="main">
       <header class="topbar">
-        <div><div class="eyebrow" id="today">BUSINESS OVERVIEW</div><h1><span id="greeting">Hello</span><span class="period">.</span></h1><p class="muted">Here's what's happening with your business today.</p></div>
-        <div class="top-actions"><span class="live-dot">● Backend connected</span><button class="btn btn-primary" id="addOpen">＋ Add product</button></div>
+        <div>
+          <div class="eyebrow" id="today">BUSINESS OVERVIEW</div>
+          <h1><span id="greeting">Hello</span><span class="period">.</span></h1>
+          <p class="muted" id="pageHint">Here's what's happening with your business today.</p>
+        </div>
+        <div class="top-actions">
+          <span class="live-dot" id="liveDot"><i></i><span>Connecting…</span></span>
+          <button class="btn btn-primary" id="addOpen" type="button">＋ Add product</button>
+        </div>
       </header>
 
-      <section class="metrics">
-        <article class="metric-card"><div class="metric-top"><span>Available capital</span><span class="metric-icon" id="currencyIcon">฿</span></div><div class="metric-value" id="capital">5,000.00</div><div class="metric-foot">Current business funds</div></article>
-        <article class="metric-card"><div class="metric-top"><span>Products</span><span class="metric-icon">▦</span></div><div class="metric-value" id="productCount">2</div><div class="metric-foot">Active inventory items</div></article>
-        <article class="metric-card"><div class="metric-top"><span>Total stock</span><span class="metric-icon">▤</span></div><div class="metric-value" id="totalStock">128</div><div class="metric-foot">Units across all products</div></article>
-        <article class="metric-card warning-card"><div class="metric-top"><span>Low stock alerts</span><span class="metric-icon">!</span></div><div class="metric-value" id="lowStock">1</div><div class="metric-foot">Products below 10 units</div></article>
+      <!-- ============ OVERVIEW ============ -->
+      <section class="page" id="page-overview">
+        <div class="metrics">
+          <article class="metric-card"><div class="metric-top"><span>Available capital</span><span class="metric-icon" id="currencyIcon">THB</span></div><div class="metric-value" id="capital">–</div><div class="metric-foot" id="capitalFoot">Current business funds</div></article>
+          <article class="metric-card"><div class="metric-top"><span>Products</span><span class="metric-icon">▦</span></div><div class="metric-value" id="productCount">–</div><div class="metric-foot">Active inventory items</div></article>
+          <article class="metric-card"><div class="metric-top"><span>Stock value</span><span class="metric-icon">▤</span></div><div class="metric-value" id="stockValue">–</div><div class="metric-foot"><span id="totalStock">0</span> units at cost price</div></article>
+          <article class="metric-card warning-card"><div class="metric-top"><span>Low stock alerts</span><span class="metric-icon">!</span></div><div class="metric-value" id="lowStock">–</div><div class="metric-foot">Products below 10 units</div></article>
+        </div>
+
+        <div class="overview-grid">
+          <article class="panel">
+            <div class="panel-heading"><div><h2>Stock by product</h2><p class="muted">Units in stock. Orange bars are below the low-stock line.</p></div></div>
+            <div id="stockBars" class="stock-bars"></div>
+          </article>
+          <aside class="right-column">
+            <article class="panel alert-panel"><div class="panel-heading"><div><h2>Needs attention</h2><p class="muted">Low inventory alerts</p></div><span class="alert-count" id="alertCount">0</span></div><div id="alerts"></div></article>
+            <article class="panel quick-panel"><h2>Quick restock</h2><p class="muted">Add units to an existing product.</p>
+              <form id="restockForm">
+                <label>Product<select id="restockProduct"></select></label>
+                <label>Units<input id="restockUnits" type="number" min="1" placeholder="e.g. 50" required></label>
+                <p class="form-hint" id="restockCost">&nbsp;</p>
+                <button class="btn btn-primary full" type="submit">Restock inventory →</button>
+              </form>
+            </article>
+          </aside>
+        </div>
       </section>
 
-      <section class="content-grid" id="inventory">
+      <!-- ============ INVENTORY ============ -->
+      <section class="page" id="page-inventory">
         <article class="panel inventory-panel">
-          <div class="panel-heading"><div><h2>Inventory</h2><p class="muted">Manage products, pricing and stock levels.</p></div><div class="search-wrap"><span>⌕</span><input id="search" placeholder="Search products..."></div></div>
-          <div class="table-wrap"><table><thead><tr><th>PRODUCT</th><th>ID</th><th>COST PRICE</th><th>SELLING PRICE</th><th>STOCK</th><th>STATUS</th><th></th></tr></thead><tbody id="productRows"></tbody></table></div>
-          <div class="table-footer"><span id="showing">Showing 2 products</span><span>LOW STOCK THRESHOLD: 10</span></div>
+          <div class="panel-heading">
+            <div><h2>Inventory</h2><p class="muted">Click a column to sort. Press <kbd>/</kbd> to search.</p></div>
+            <div class="filters">
+              <div class="chip-group" id="stockFilter">
+                <button class="chip active" data-filter="all" type="button">All</button>
+                <button class="chip" data-filter="low" type="button">Low stock</button>
+                <button class="chip" data-filter="ok" type="button">Healthy</button>
+              </div>
+              <div class="search-wrap"><span>⌕</span><input id="search" placeholder="Search products…"></div>
+            </div>
+          </div>
+          <div class="table-wrap"><table>
+            <thead><tr>
+              <th data-sort="name">PRODUCT</th><th data-sort="id">ID</th><th data-sort="cost">COST PRICE</th>
+              <th data-sort="price">SELLING PRICE</th><th data-sort="margin">MARGIN</th><th data-sort="stock">STOCK</th><th>STATUS</th><th></th>
+            </tr></thead>
+            <tbody id="productRows"></tbody>
+          </table></div>
+          <div class="table-footer"><span id="showing">Showing 0 products</span><span>LOW STOCK THRESHOLD: 10</span></div>
         </article>
-        <aside class="right-column">
-          <article class="panel alert-panel"><div class="panel-heading"><div><h2>Needs attention</h2><p class="muted">Low inventory alerts</p></div><span class="alert-count" id="alertCount">1</span></div><div id="alerts"></div></article>
-          <article class="panel quick-panel"><h2>Quick restock</h2><p class="muted">Add units to an existing product.</p><form id="restockForm"><label>Product<select id="restockProduct"></select></label><div class="form-row"><label>Units<input id="restockUnits" type="number" min="1" placeholder="e.g. 50" required></label></div><button class="btn btn-primary full" type="submit">Restock inventory →</button></form></article>
-        </aside>
       </section>
-      <footer>MARKETMIND <span>·</span> C BACKEND PROTOTYPE <span class="footer-right">Local development environment</span></footer>
+
+      <!-- ============ CURRENCY ============ -->
+      <section class="page" id="page-currency">
+        <div class="currency-grid">
+          <article class="panel converter">
+            <div class="panel-heading"><div><h2>Currency converter</h2><p class="muted">Any two currencies. Updates as you type.</p></div><span class="badge" id="convertBadge"></span></div>
+            <div class="convert-row">
+              <label>Amount<input id="convAmount" type="number" min="0" step="0.01" value="100"></label>
+              <label>From<input id="convFrom" list="currencyList" maxlength="3" value="USD" autocomplete="off"></label>
+              <button class="swap-btn" id="swapBtn" type="button" title="Swap currencies">⇄</button>
+              <label>To<input id="convTo" list="currencyList" maxlength="3" autocomplete="off"></label>
+            </div>
+            <div class="convert-result">
+              <div class="big" id="convResult">–</div>
+              <div class="muted" id="convRate">&nbsp;</div>
+            </div>
+          </article>
+
+          <article class="panel forecast-form">
+            <div class="panel-heading"><div><h2>Import cost forecast</h2><p class="muted">What your next supplier payment may cost in <b id="homeLabel">your currency</b>.</p></div></div>
+            <div class="form-row three">
+              <label>Supplier currency<input id="fcForeign" list="currencyList" maxlength="3" value="USD" autocomplete="off"></label>
+              <label>Business currency<input id="fcHome" list="currencyList" maxlength="3" autocomplete="off"></label>
+              <label>Import amount <span id="amountCode">USD</span><input id="fcAmount" type="number" min="0" step="0.01" value="20000"></label>
+            </div>
+            <div class="chip-group" id="daysPicker">
+              <span class="chip-label">History</span>
+              <button class="chip" data-days="30" type="button">30 days</button>
+              <button class="chip active" data-days="60" type="button">60 days</button>
+              <button class="chip" data-days="90" type="button">90 days</button>
+              <button class="chip" data-days="180" type="button">6 months</button>
+              <button class="chip" data-days="365" type="button">1 year</button>
+            </div>
+          </article>
+        </div>
+
+        <div class="metrics fc-metrics" id="fcMetrics">
+          <article class="metric-card"><div class="metric-top"><span>Rate today</span><span class="metric-icon">⇄</span></div><div class="metric-value" id="fcCurrent">–</div><div class="metric-foot" id="fcPair">&nbsp;</div></article>
+          <article class="metric-card"><div class="metric-top"><span>Forecast rate</span><span class="metric-icon">◷</span></div><div class="metric-value" id="fcForecast">–</div><div class="metric-foot" id="fcPeriod">&nbsp;</div></article>
+          <article class="metric-card"><div class="metric-top"><span>Change in period</span><span class="metric-icon" id="fcTrendIcon">↗</span></div><div class="metric-value" id="fcChange">–</div><div class="metric-foot" id="fcTrend">&nbsp;</div></article>
+          <article class="metric-card" id="fcImpactCard"><div class="metric-top"><span>Cost difference</span><span class="metric-icon">±</span></div><div class="metric-value" id="fcImpact">–</div><div class="metric-foot" id="fcAdvice">&nbsp;</div></article>
+        </div>
+
+        <div class="chart-grid">
+          <article class="panel chart-card wide">
+            <div class="panel-heading"><div><h2>Exchange rate history</h2><p class="muted" id="historyNote">Hover the line to see each day.</p></div><span class="badge" id="fcBadge"></span></div>
+            <canvas id="historyChart"></canvas>
+          </article>
+          <article class="panel chart-card">
+            <div class="panel-heading"><div><h2>Import cost</h2><p class="muted" id="costNote">Today vs forecast</p></div></div>
+            <canvas id="costChart"></canvas>
+          </article>
+          <article class="panel chart-card">
+            <div class="panel-heading"><div><h2>Rate summary</h2><p class="muted">Lowest, average, latest, highest and forecast</p></div></div>
+            <div id="rateSummary" class="rate-summary"></div>
+          </article>
+        </div>
+      </section>
+
+      <footer>MARKETMIND <span>·</span> C BACKEND <span class="footer-right">Rates: Frankfurter API · saved in data/ for offline use</span></footer>
     </main>
   </div>
+
+  <datalist id="currencyList"></datalist>
 
   <dialog id="productDialog">
     <form id="productForm" class="dialog-form">
@@ -52,11 +167,21 @@
       <label>Product name<input id="productName" maxlength="49" required placeholder="e.g. Matcha Powder"></label>
       <div class="form-row"><label>Cost price<input id="productCost" type="number" min="0.01" step="0.01" required placeholder="0.00"></label><label>Selling price<input id="productPrice" type="number" min="0.01" step="0.01" required placeholder="0.00"></label></div>
       <label id="stockLabel">Initial stock<input id="productStock" type="number" min="0" step="1" required placeholder="0"></label>
-      <p class="form-hint">Prices must be at least 0.01. Product names cannot contain commas.</p>
+      <p class="form-hint" id="marginHint">Prices must be at least 0.01. Product names cannot contain commas.</p>
       <div class="dialog-actions"><button type="button" class="btn btn-quiet" id="cancelDialog">Cancel</button><button class="btn btn-primary" type="submit">Save product</button></div>
     </form>
   </dialog>
+
+  <dialog id="confirmDialog">
+    <form method="dialog" class="dialog-form">
+      <div class="dialog-head"><div><div class="eyebrow">PLEASE CONFIRM</div><h2 id="confirmTitle">Delete product?</h2></div></div>
+      <p class="muted" id="confirmText"></p>
+      <div class="dialog-actions"><button class="btn btn-quiet" value="no">Cancel</button><button class="btn btn-danger" value="yes">Delete</button></div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast"></div>
+  <div id="tooltip" class="tooltip"></div>
   <script src="/app.js"></script>
 </body>
 </html>
