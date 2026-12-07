@@ -160,6 +160,7 @@ void show_main_menu(const Business *biz)
     printf(" 5. Market events\n");
     printf(" 6. Compare strategies\n");
     printf(" 7. Reports\n");
+    printf(" 8. Currency exchange & forecast\n");
     printf(" 0. Exit\n");
 
     print_line();

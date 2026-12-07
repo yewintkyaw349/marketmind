@@ -2,3 +2,5 @@ build/
 marketmind
 *.o
 data/*.dat
+test_currency.exe
+test_currency_menu

@@ -1,4 +1,5 @@
 #include "inventory.h"
+#include "currency.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,96 @@ typedef int socket_t;
 
 static Business biz;
 
+static void reply(socket_t s, int status, const char *type, const char *body);
+
+#define MAX_CURRENCY_RECORDS 100
+
+
+static int load_currency_history(HistoricalRate rates[], int max_records)
+{
+    FILE *file;
+    char line[128];
+    int count = 0;
+
+    file = fopen("data/exchange_history.csv", "r");
+
+    if (file == NULL) {
+        return 0;
+    }
+
+    /* Skip the CSV header */
+    fgets(line, sizeof(line), file);
+
+    while (count < max_records &&
+           fgets(line, sizeof(line), file) != NULL) {
+
+        if (sscanf(line, "%10[^,],%3[^,],%3[^,],%lf",
+                   rates[count].date,
+                   rates[count].base,
+                   rates[count].quote,
+                   &rates[count].rate) == 4) {
+            count++;
+        }
+    }
+
+    fclose(file);
+
+    return count;
+}
+static void send_currency_data(socket_t s, double amount)
+{
+    HistoricalRate rates[MAX_CURRENCY_RECORDS];
+    char body[16000];
+    int count, i;
+    double current_rate, forecast_rate;
+    double current_cost, forecast_cost;
+
+    count = load_currency_history(rates, MAX_CURRENCY_RECORDS);
+
+    if (count < 2) {
+        reply(s, 404, "application/json",
+              "{\"error\":\"No currency history available\"}");
+        return;
+    }
+
+    current_rate = rates[count - 1].rate;
+    forecast_rate = forecast_next_rate(rates, count, 7);
+
+    if (forecast_rate <= 0.0) {
+        reply(s, 500, "application/json",
+              "{\"error\":\"Could not calculate forecast\"}");
+        return;
+    }
+
+    calculate_import_cost_impact(amount, current_rate,
+                                 forecast_rate,
+                                 &current_cost, &forecast_cost);
+
+    snprintf(body, sizeof(body),
+             "{\"base\":\"%s\",\"quote\":\"%s\","
+             "\"currentRate\":%.6f,\"forecastRate\":%.6f,"
+             "\"amount\":%.2f,\"currentCost\":%.2f,"
+             "\"forecastCost\":%.2f,\"history\":[",
+             rates[count - 1].base, rates[count - 1].quote,
+             current_rate, forecast_rate, amount,
+             current_cost, forecast_cost);
+
+    for (i = 0; i < count; i++) {
+        char item[160];
+
+        snprintf(item, sizeof(item),
+                 "%s{\"date\":\"%s\",\"rate\":%.6f}",
+                 i ? "," : "", rates[i].date, rates[i].rate);
+
+        if (strlen(body) + strlen(item) + 2 < sizeof(body)) {
+            strcat(body, item);
+        }
+    }
+
+    strcat(body, "]}");
+
+    reply(s, 200, "application/json; charset=utf-8", body);
+}
 static void send_all(socket_t s, const char *data) {
     size_t left = strlen(data);
     while (left) {
@@ -133,13 +224,24 @@ static void send_state(socket_t s) {
 
 static void handle_api(socket_t s, const char *method, const char *path,
                        const char *body) {
-    double idv, unitsv, cost, price;
+    double idv, unitsv, cost, price, amount;
     int id, result;
     char name[ MAX_NAME ];
 
     if (strcmp(method, "GET") == 0 && strcmp(path, "/api/state") == 0) {
         send_state(s); return;
     }
+    if (strcmp(method, "POST") == 0 && strcmp(path, "/api/currency") == 0) {
+    if (!json_number(body, "amount", &amount) ||
+        amount < 0 || amount != amount) {
+        reply(s, 400, "application/json",
+              "{\"error\":\"Invalid import amount\"}");
+        return;
+    }
+
+    send_currency_data(s, amount);
+    return;
+}
     if (strcmp(method, "POST") == 0 && strcmp(path, "/api/restock") == 0) {
         if (!json_number(body, "id", &idv) ||
             !json_number(body, "units", &unitsv)) {

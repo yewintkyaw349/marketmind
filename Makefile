@@ -21,6 +21,8 @@ BUILD = build
 INVENTORY_SRC = src/inventory.c
 SERVER_SRC = src/server.c
 MAIN_SRC = src/main.c
+TERMINAL_SRC = $(MAIN_SRC) src/business.c $(INVENTORY_SRC) src/simulation.c src/finance.c src/reports.c src/currency.c
+CURRENCY_LIBS = $(shell pkg-config --cflags --libs libcurl libcjson)
 TEST_SRC = tests/test_inventory.c
 
 # Executables
@@ -34,16 +36,16 @@ TEST = test_inventory$(EXE)
 all: server terminal
 
 # Build the web server
-server: $(SERVER)
+server: $(SERVER_SRC) $(INVENTORY_SRC) include/inventory.h
 
-$(SERVER): $(SERVER_SRC) $(INVENTORY_SRC) include/inventory.h
-	$(CC) $(CFLAGS) $(SERVER_SRC) $(INVENTORY_SRC) -o $@ $(LIBS)
+$(SERVER): $(SERVER_SRC) $(INVENTORY_SRC) src/business.c src/currency.c include/inventory.h include/currency.h
+	$(CC) $(CFLAGS) $(SERVER_SRC) $(INVENTORY_SRC) src/business.c src/currency.c -o $@ $(LIBS) $(CURRENCY_LIBS)
 
 # Build the terminal application
 terminal: $(TERMINAL)
 
-$(TERMINAL): $(MAIN_SRC) $(INVENTORY_SRC) include/inventory.h
-	$(CC) $(CFLAGS) $(MAIN_SRC) $(INVENTORY_SRC) -o $@ -lm
+$(TERMINAL): $(TERMINAL_SRC)
+	$(CC) $(CFLAGS) $(TERMINAL_SRC) -o $@ $(LIBS) $(CURRENCY_LIBS)
 
 # Run the web server
 run: server
