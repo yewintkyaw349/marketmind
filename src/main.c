@@ -5,13 +5,6 @@
  */
 
 #include <stdio.h>
-#include <stdlib.h>
-
-#ifdef _WIN32
-    #include <windows.h>
-#else
-    #include <unistd.h>
-#endif
 
 #include "common.h"
 #include "business.h"
@@ -19,49 +12,6 @@
 #include "simulation.h"
 #include "finance.h"
 #include "reports.h"
-
-#define WEBSITE_URL "http://127.0.0.1:8000"   /* must match PORT in server.c */
-
-void open_inventory_website(void)
-{
-    char command[3 * MAX_PATH_LEN];
-    int result;
-
-    printf("\nStarting MarketMind inventory server...\n");
-
-    /* server(.exe) is built next to marketmind(.exe); it finds the
-     * project folder (data/ and public/) by itself */
-#ifdef _WIN32
-    snprintf(command, sizeof command,
-             "start \"MarketMind Server\" /D \"%s\" \"%s\\server.exe\"",
-             app_root(), exe_dir());
-    result = system(command);
-    if (result != 0) {
-        printf("Could not start server.exe. Build it with: make\n");
-        return;
-    }
-    Sleep(1500);
-    result = system("start \"\" \"" WEBSITE_URL "\"");
-#else
-    snprintf(command, sizeof command,
-             "cd \"%s\" && \"%s/server\" > /dev/null 2>&1 &",
-             app_root(), exe_dir());
-    result = system(command);
-    if (result != 0) {
-        printf("Could not start the inventory server. Build it with: make\n");
-        return;
-    }
-    sleep(1);
-    result = system("xdg-open \"" WEBSITE_URL "\" > /dev/null 2>&1");
-#endif
-
-    if (result != 0) {
-        printf("Could not automatically open the browser.\n");
-        printf("Visit: %s\n", WEBSITE_URL);
-    } else {
-        printf("Inventory website: %s\n", WEBSITE_URL);
-    }
-}
 
 /* Saves biz if it changed, so the website (and the next run) see it */
 static void save_now(const Business *biz)
@@ -110,8 +60,7 @@ int main(void)
                 break;
 
             case 2:
-                save_now(&biz);         /* website reads the CSV file */
-                open_inventory_website();
+                inventory_menu(&biz);
                 break;
 
             case 3:
