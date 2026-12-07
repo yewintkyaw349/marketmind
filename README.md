@@ -22,10 +22,11 @@ inflation affect the business.
 ```
 marketmind/
 ├── include/      header files (one per module + common.h)
-├── src/          source files
-├── data/         saved business data (generated at runtime)
+├── src/          source files (server.c is the inventory website backend)
+├── public/       inventory website (HTML, CSS, JS)
+├── data/         business.csv: saved business data, shared by both programs
 ├── docs/         design notes and progress log
-├── tests/        sample input used for test runs
+├── tests/        finance unit tests and sample input
 ├── Makefile
 └── README.md
 ```
@@ -35,11 +36,25 @@ marketmind/
 Requires `gcc` and `make`.
 
 ```
-make          # compile
-make run      # compile and start the program
-make test     # run with tests/sample_input.txt
+make          # build both programs: marketmind (terminal) and server (website)
+make run      # build and start the terminal program
+make test     # build and run the finance unit tests
 make clean    # remove build files
 ```
+
+Always run the programs from the project folder, because they use the
+relative paths `data/business.csv`, `public/` and `./server`.
+
+### Saved data and sync
+
+- On start, the terminal program loads `data/business.csv` if it exists,
+  so the business and all products come back after a restart.
+- It saves to the same file after every menu action and on exit.
+- Main menu option 2 saves, starts `server` and opens
+  http://127.0.0.1:8000 (the inventory website).
+- The website reads the file before every request and writes it after
+  every add, edit, restock or delete. The terminal reloads the file each
+  time it shows the main menu, so both always show the same data.
 
 ## Workflow
 

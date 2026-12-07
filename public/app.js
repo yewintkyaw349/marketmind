@@ -24,6 +24,7 @@ async function refresh() {
 }
 function render() {
   const products = state.products || [];
+  $("bizName").textContent = state.business.name;
   $("capital").textContent = money(state.business.capital);
   $("productCount").textContent = products.length;
   $("totalStock").textContent = state.totalStock;

@@ -6,6 +6,7 @@
  * display and shared input helpers used by the other modules.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
 #include "business.h"
@@ -22,8 +23,11 @@ void read_line(const char *prompt, char *buffer, int size)
     printf("%s", prompt);
 
     if (fgets(buffer, size, stdin) == NULL) {
-        buffer[0] = '\0';
-        return;
+        /* End of input (Ctrl+D / Ctrl+Z, or the end of a test file).
+         * Without this, read_int() would ask again forever.
+         * Data is already saved after every menu action. */
+        printf("\nEnd of input. Goodbye!\n");
+        exit(0);
     }
 
    
@@ -37,6 +41,12 @@ void read_line(const char *prompt, char *buffer, int size)
     }
 }
 
+
+/* 1 if text has a comma (commas would break the CSV save file) */
+static int has_comma(const char *text)
+{
+    return strchr(text, ',') != NULL;
+}
 
 static int has_text(const char *text)
 {
@@ -115,16 +125,20 @@ void setup_business(Business *biz)
 
         if (!has_text(biz->name))
             printf("Business name cannot be empty.\n");
+        else if (has_comma(biz->name))
+            printf("Business name cannot contain commas.\n");
 
-    } while (!has_text(biz->name));
+    } while (!has_text(biz->name) || has_comma(biz->name));
 
     do {
         read_line("Owner name        : ", biz->owner, MAX_NAME);
 
         if (!has_text(biz->owner))
             printf("Owner name cannot be empty.\n");
+        else if (has_comma(biz->owner))
+            printf("Owner name cannot contain commas.\n");
 
-    } while (!has_text(biz->owner));
+    } while (!has_text(biz->owner) || has_comma(biz->owner));
 
     biz->starting_capital = read_double("Starting capital  : ", 0.0);
 
