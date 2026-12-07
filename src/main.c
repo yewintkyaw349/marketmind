@@ -5,13 +5,6 @@
  */
 
 #include <stdio.h>
-#include <stdlib.h>
-
-#ifdef _WIN32
-    #include <windows.h>
-#else
-    #include <unistd.h>
-#endif
 
 #include "common.h"
 #include "business.h"
@@ -20,68 +13,81 @@
 #include "finance.h"
 #include "reports.h"
 #include "currency.h"
-#define WEBSITE_URL "http://127.0.0.1:8080"
 
-void open_inventory_website(void)
+/* MarketMind logo, shown on the start screen */
+static const char *LOGO[] = {
+    "                                     =%*   =%*",
+    "                                    %#-  :##.",
+    "                                  #%*   *%+",
+    "            %:       %%         =%#.  -%#.",
+    "          -%%%+    -%*  =      #%*   #%=",
+    "         =%# *%*  #%=  :##:  +%%   +%*",
+    "        +%+   .%%%*   .  =%*#%:  :##-",
+    "      .*%.  #-  #+  +%=    **   *%*",
+    "     :##   *%%+    ##- :#=    -#%.",
+    "    =%+   *%=:%#-=%*    -##..#%=",
+    "   +#-   +%-   *%#-       +%%#",
+    "  =+.   -*-     :          .:",
+};
+
+static void print_logo(void)
 {
-    int result;
+    int i;
 
-#ifdef _WIN32
+    printf("\n");
+    for (i = 0; i < (int)(sizeof LOGO / sizeof LOGO[0]); i++)
+        printf("%s\n", LOGO[i]);
+}
 
-    printf("\nStarting MarketMind inventory server...\n");
-
-    result = system("start \"MarketMind Server\" server.exe");
-
-    if (result != 0) {
-        printf("Could not start server.exe. Build it using make server.\n");
-        return;
-    }
-
-    Sleep(1500);
-
-    result = system("start \"\" \"" WEBSITE_URL "\"");
-
-#else
-
-    printf("\nStarting MarketMind inventory server...\n");
-
-    result = system("./server > /dev/null 2>&1 &");
-
-    if (result != 0) {
-        printf("Could not start the inventory server.\n");
-        return;
-    }
-
-    sleep(1);
-
-    result = system("xdg-open \"" WEBSITE_URL "\"");
-
-#endif
-
-    if (result != 0) {
-        printf("Could not automatically open the browser.\n");
-        printf("Visit: %s\n", WEBSITE_URL);
-    } else {
-        printf("Inventory website: %s\n", WEBSITE_URL);
-    }
+/* Saves biz if it changed, so the website (and the next run) see it */
+static void save_now(const Business *biz)
+{
+    if (sync_save(biz) < 0)
+        printf("\nWarning: could not save to %s\n", data_file());
 }
 
 int main(void)
 {
     Business biz;
-    int choice;
+    int choice, loaded;
 
     init_business(&biz);
 
+    print_logo();
     printf("\nWelcome to MarketMind!\n");
     printf("Your Smart Business & Economic Simulator\n");
 
+    /* Load the saved business, if there is one */
+    loaded = sync_load(&biz);
+    if (loaded >= 0)
+        printf("\nLoaded \"%s\" with %d product(s) from %s\n",
+               biz.name, loaded, data_file());
+    else
+        printf("\nNo saved business yet. It will be saved to %s\n", data_file());
+
+    enable_autosave(&biz);       /* save whenever the data changes */
+
+    /* First start on this device: set up the business right away */
+    if (!biz.is_setup) {
+        printf("\nLet's set up your business first.\n");
+        setup_business(&biz);
+    }
+    /* Saved by an older version without a currency: ask once */
+    else if (biz.currency[0] == '\0') {
+        printf("\nWhich currency does \"%s\" use?\n", biz.name);
+        ask_currency(&biz);
+    }
+    save_now(&biz);              /* before the menu reloads the file */
+
     do {
+        /* Pick up any changes made on the inventory website */
+        sync_load(&biz);
+
         show_main_menu(&biz);
 
         choice = read_int("Select an option: ", 0, 8);
 
-        if (choice >= 2 && choice <= 7 && !biz.is_setup) {{
+        if (choice >= 2 && choice <= 8 && !biz.is_setup) {
             printf("\nPlease complete business setup first (option 1).\n");
             continue;
         }
@@ -93,7 +99,7 @@ int main(void)
                 break;
 
             case 2:
-                open_inventory_website();
+                inventory_menu(&biz);
                 break;
 
             case 3:
@@ -115,9 +121,9 @@ int main(void)
             case 7:
                 reports_menu(&biz);
                 break;
-            
+
             case 8:
-                currency_menu();
+                currency_menu(&biz);
                 break;
 
             case 0:
@@ -125,6 +131,8 @@ int main(void)
                 printf("Goodbye!\n");
                 break;
         }
+
+        save_now(&biz);                 /* save after every action and on exit */
 
     } while (choice != 0);
 
