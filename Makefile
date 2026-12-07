@@ -76,6 +76,7 @@ $(BUILD):
 	$(MKDIR) $(BUILD)
 
 # Remove generated files
+# marketmind.exe and server.exe are kept in git so the program runs
+# without compiling, so "make clean" does not delete them.
 clean:
-	$(RM) $(BUILD) $(SERVER) $(TERMINAL) $(TEST) \
-		server.exe marketmind.exe test_finance.exe
+	$(RM) $(BUILD) server marketmind test_finance test_finance.exe
