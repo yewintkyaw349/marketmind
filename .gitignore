@@ -2,3 +2,5 @@ build/
 marketmind
 *.o
 data/*.dat
+server
+test_finance

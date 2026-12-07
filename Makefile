@@ -18,43 +18,51 @@ endif
 BUILD = build
 
 # Source files
-INVENTORY_SRC = src/inventory.c
-SERVER_SRC = src/server.c
-MAIN_SRC = src/main.c
-TEST_SRC = tests/test_inventory.c
+# The terminal program uses every module in src/ except the web server.
+# The web server needs inventory (products), reports (CSV load/save)
+# and business (shared input helpers).
+TERMINAL_SRC = $(filter-out src/server.c,$(wildcard src/*.c))
+SERVER_SRC   = src/server.c src/inventory.c src/reports.c src/business.c
+TEST_SRC     = tests/test_finance.c src/finance.c
+HEADERS      = $(wildcard include/*.h)
 
 # Executables
 SERVER = server$(EXE)
 TERMINAL = marketmind$(EXE)
-TEST = test_inventory$(EXE)
+TEST = test_finance$(EXE)
 
-.PHONY: all server terminal run test clean
+.PHONY: all run test clean
 
 # Default: build both applications
-all: server terminal
+all: $(SERVER) $(TERMINAL)
 
-# Build the web server
-server: $(SERVER)
-
-$(SERVER): $(SERVER_SRC) $(INVENTORY_SRC) include/inventory.h
-	$(CC) $(CFLAGS) $(SERVER_SRC) $(INVENTORY_SRC) -o $@ $(LIBS)
-
-# Build the terminal application
+# Short names: "make server", "make terminal" (on Linux/macOS the
+# file names already are "server" and "marketmind")
 terminal: $(TERMINAL)
+.PHONY: terminal
+ifneq ($(EXE),)
+server: $(SERVER)
+.PHONY: server
+endif
 
-$(TERMINAL): $(MAIN_SRC) $(INVENTORY_SRC) include/inventory.h
-	$(CC) $(CFLAGS) $(MAIN_SRC) $(INVENTORY_SRC) -o $@ -lm
+# Web server (inventory website)
+$(SERVER): $(SERVER_SRC) $(HEADERS)
+	$(CC) $(CFLAGS) $(SERVER_SRC) -o $@ $(LIBS)
 
-# Run the web server
-run: server
-	./$(SERVER)
+# Terminal application (needs the server too, for menu option 2)
+$(TERMINAL): $(TERMINAL_SRC) $(HEADERS)
+	$(CC) $(CFLAGS) $(TERMINAL_SRC) -o $@ -lm
+
+# Run the terminal program from the project folder (it starts the server)
+run: all
+	./$(TERMINAL)
 
 # Build and run automated tests
 test: $(TEST)
 	./$(TEST)
 
-$(TEST): $(TEST_SRC) $(INVENTORY_SRC) include/inventory.h
-	$(CC) $(CFLAGS) $(TEST_SRC) $(INVENTORY_SRC) -o $@ -lm
+$(TEST): $(TEST_SRC) $(HEADERS)
+	$(CC) $(CFLAGS) $(TEST_SRC) -o $@ -lm
 
 # Create build directory if needed
 $(BUILD):
@@ -63,4 +71,4 @@ $(BUILD):
 # Remove generated files
 clean:
 	$(RM) $(BUILD) $(SERVER) $(TERMINAL) $(TEST) \
-		server.exe marketmind.exe test_inventory.exe inventory.html
+		server.exe marketmind.exe test_finance.exe

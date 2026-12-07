@@ -9,8 +9,8 @@ void inventory_init(Business *biz) {
     biz->capital = 5000.0;
 
     biz->product_count = 2;
-    biz->products[0] = (Product){1, "Coffee Beans", 4.50, 8.00, 120};
-    biz->products[1] = (Product){2, "Milk Tea", 2.00, 4.50, 8};
+    biz->products[0] = (Product){1, "Coffee Beans", 4.50, 8.00, 120, 0};
+    biz->products[1] = (Product){2, "Milk Tea", 2.00, 4.50, 8, 0};
 }
 
 int find_product(const Business *biz, int id) {
