@@ -13,6 +13,31 @@
 #include "finance.h"
 #include "reports.h"
 
+/* MarketMind logo, shown on the start screen */
+static const char *LOGO[] = {
+    "                                     =%*   =%*",
+    "                                    %#-  :##.",
+    "                                  #%*   *%+",
+    "            %:       %%         =%#.  -%#.",
+    "          -%%%+    -%*  =      #%*   #%=",
+    "         =%# *%*  #%=  :##:  +%%   +%*",
+    "        +%+   .%%%*   .  =%*#%:  :##-",
+    "      .*%.  #-  #+  +%=    **   *%*",
+    "     :##   *%%+    ##- :#=    -#%.",
+    "    =%+   *%=:%#-=%*    -##..#%=",
+    "   +#-   +%-   *%#-       +%%#",
+    "  =+.   -*-     :          .:",
+};
+
+static void print_logo(void)
+{
+    int i;
+
+    printf("\n");
+    for (i = 0; i < (int)(sizeof LOGO / sizeof LOGO[0]); i++)
+        printf("%s\n", LOGO[i]);
+}
+
 /* Saves biz if it changed, so the website (and the next run) see it */
 static void save_now(const Business *biz)
 {
@@ -27,6 +52,7 @@ int main(void)
 
     init_business(&biz);
 
+    print_logo();
     printf("\nWelcome to MarketMind!\n");
     printf("Your Smart Business & Economic Simulator\n");
 
