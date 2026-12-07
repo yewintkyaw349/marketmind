@@ -24,38 +24,35 @@
 
 void open_inventory_website(void)
 {
+    char command[3 * MAX_PATH_LEN];
     int result;
 
+    printf("\nStarting MarketMind inventory server...\n");
+
+    /* server(.exe) is built next to marketmind(.exe); it finds the
+     * project folder (data/ and public/) by itself */
 #ifdef _WIN32
-
-    printf("\nStarting MarketMind inventory server...\n");
-
-    result = system("start \"MarketMind Server\" server.exe");
-
+    snprintf(command, sizeof command,
+             "start \"MarketMind Server\" /D \"%s\" \"%s\\server.exe\"",
+             app_root(), exe_dir());
+    result = system(command);
     if (result != 0) {
-        printf("Could not start server.exe. Build it using make server.\n");
+        printf("Could not start server.exe. Build it with: make\n");
         return;
     }
-
     Sleep(1500);
-
     result = system("start \"\" \"" WEBSITE_URL "\"");
-
 #else
-
-    printf("\nStarting MarketMind inventory server...\n");
-
-    result = system("./server > /dev/null 2>&1 &");
-
+    snprintf(command, sizeof command,
+             "cd \"%s\" && \"%s/server\" > /dev/null 2>&1 &",
+             app_root(), exe_dir());
+    result = system(command);
     if (result != 0) {
-        printf("Could not start the inventory server.\n");
+        printf("Could not start the inventory server. Build it with: make\n");
         return;
     }
-
     sleep(1);
-
-    result = system("xdg-open \"" WEBSITE_URL "\"");
-
+    result = system("xdg-open \"" WEBSITE_URL "\" > /dev/null 2>&1");
 #endif
 
     if (result != 0) {
@@ -66,12 +63,11 @@ void open_inventory_website(void)
     }
 }
 
-/* Saves biz to the CSV file so the website (and the next run) see it */
+/* Saves biz if it changed, so the website (and the next run) see it */
 static void save_now(const Business *biz)
 {
-    if (biz->is_setup && save_business(biz, SAVE_FILE) < 0)
-        printf("\nWarning: could not save to %s. "
-               "Run MarketMind from the project folder.\n", SAVE_FILE);
+    if (sync_save(biz) < 0)
+        printf("\nWarning: could not save to %s\n", data_file());
 }
 
 int main(void)
@@ -85,14 +81,18 @@ int main(void)
     printf("Your Smart Business & Economic Simulator\n");
 
     /* Load the saved business, if there is one */
-    loaded = load_business(&biz, SAVE_FILE);
+    loaded = sync_load(&biz);
     if (loaded >= 0)
-        printf("\nLoaded \"%s\" with %d product(s) from %s.\n",
-               biz.name, loaded, SAVE_FILE);
+        printf("\nLoaded \"%s\" with %d product(s) from %s\n",
+               biz.name, loaded, data_file());
+    else
+        printf("\nNo saved business yet. It will be saved to %s\n", data_file());
+
+    enable_autosave(&biz);       /* save whenever the data changes */
 
     do {
         /* Pick up any changes made on the inventory website */
-        load_business(&biz, SAVE_FILE);
+        sync_load(&biz);
 
         show_main_menu(&biz);
 

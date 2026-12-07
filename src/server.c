@@ -36,15 +36,15 @@ static Business biz;
 /* The terminal program and this server share data/business.csv.
  * Read it before every request so terminal changes show up here,
  * and write it after every change so the terminal sees ours. */
-static void sync_load(void)
+static void load_shared(void)
 {
-    load_business(&biz, SAVE_FILE);   /* keeps the current data if missing */
+    sync_load(&biz);                  /* keeps the current data if missing */
 }
 
-static void sync_save(void)
+static void save_shared(void)
 {
-    if (save_business(&biz, SAVE_FILE) < 0)
-        fprintf(stderr, "Could not write %s\n", SAVE_FILE);
+    if (sync_save(&biz) < 0)
+        fprintf(stderr, "Could not write %s\n", data_file());
 }
 
 static void send_all(socket_t s, const char *data) {
@@ -152,7 +152,7 @@ static void handle_api(socket_t s, const char *method, const char *path,
     int id, result;
     char name[ MAX_NAME ];
 
-    sync_load();
+    load_shared();
 
     if (strcmp(method, "GET") == 0 && strcmp(path, "/api/state") == 0) {
         send_state(s); return;
@@ -164,7 +164,7 @@ static void handle_api(socket_t s, const char *method, const char *path,
         }
         id = (int)idv;
         result = restock(&biz, id, (int)unitsv);
-        if (result == 1) sync_save();
+        if (result == 1) save_shared();
         if (result == 1) reply(s, 200, "application/json",
             "{\"success\":true,\"message\":\"Restock completed\"}");
         else if (result == 0) reply(s, 400, "application/json",
@@ -183,7 +183,7 @@ static void handle_api(socket_t s, const char *method, const char *path,
             reply(s, 400, "application/json", "{\"error\":\"Invalid product data\"}"); return;
         }
         result = add_product(&biz, name, cost, price, (int)unitsv);
-        if (result > 0) sync_save();
+        if (result > 0) save_shared();
         if (result > 0) reply(s, 201, "application/json", "{\"success\":true}");
         else reply(s, 400, "application/json", "{\"error\":\"Validation failed or inventory full\"}");
         return;
@@ -197,14 +197,14 @@ static void handle_api(socket_t s, const char *method, const char *path,
                 reply(s, 400, "application/json", "{\"error\":\"Invalid product data\"}"); return;
             }
             result = update_product(&biz, id, name, cost, price);
-            if (result == 1) sync_save();
+            if (result == 1) save_shared();
             reply(s, result == 1 ? 200 : 400, "application/json",
                   result == 1 ? "{\"success\":true}" : "{\"error\":\"Product not found or invalid values\"}");
             return;
         }
         if (strcmp(method, "DELETE") == 0) {
             result = delete_product(&biz, id);
-            if (result == 1) sync_save();
+            if (result == 1) save_shared();
             reply(s, result ? 200 : 404, "application/json",
                   result ? "{\"success\":true}" : "{\"error\":\"Product not found\"}");
             return;
@@ -214,7 +214,7 @@ static void handle_api(socket_t s, const char *method, const char *path,
 }
 
 static void serve_static(socket_t s, const char *path) {
-    char filename[512], body[65536];
+    char filename[MAX_PATH_LEN + 64], body[65536];
     FILE *fp;
     size_t n;
     const char *relative = path;
@@ -224,7 +224,7 @@ static void serve_static(socket_t s, const char *path) {
     if (strstr(relative, "..")) {
         reply(s, 400, "text/plain", "Bad path"); return;
     }
-    snprintf(filename, sizeof(filename), "public%s", relative);
+    snprintf(filename, sizeof(filename), "%s/public%s", app_root(), relative);
     fp = fopen(filename, "rb");
     if (!fp) { reply(s, 404, "text/plain", "File not found"); return; }
     n = fread(body, 1, sizeof(body) - 1, fp);
@@ -285,7 +285,7 @@ int main(void) {
     WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
     inventory_init(&biz);   /* demo data, used only if there is no saved file */
-    sync_load();
+    load_shared();
     server = socket(AF_INET, SOCK_STREAM, 0);
     if (SOCKET_IS_INVALID(server)) {
     perror("socket");
@@ -304,6 +304,7 @@ int main(void) {
         perror("bind/listen"); CLOSESOCK(server); return 1;
     }
     printf("MarketMind running at http://localhost:%d\n", PORT);
+    printf("Data file: %s\n", data_file());
     printf("Press Ctrl+C to stop the server.\n");
     for (;;) {
         client = accept(server, NULL, NULL);
