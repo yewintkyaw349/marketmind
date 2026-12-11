@@ -54,4 +54,15 @@ MMStatus business_get(
     Business *business
 );
 
+/*
+ * List businesses belonging to a specific user.
+ */
+MMStatus business_list(
+    sqlite3 *db,
+    int owner_user_id,
+    Business *businesses,
+    size_t capacity,
+    size_t *count
+);
+
 #endif

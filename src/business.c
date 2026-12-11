@@ -280,3 +280,97 @@ MMStatus business_get(
         ? MM_NOT_FOUND
         : MM_DATABASE_ERROR;
 }
+/*
+ * Retrieve all businesses belonging to a specific user.
+ */
+MMStatus business_list(
+    sqlite3 *db,
+    int owner_user_id,
+    Business *businesses,
+    size_t capacity,
+    size_t *count
+) {
+    if (db == NULL ||
+        owner_user_id <= 0 ||
+        businesses == NULL ||
+        capacity == 0 ||
+        count == NULL) {
+        return MM_INVALID_INPUT;
+    }
+
+    *count = 0;
+
+    const char *sql =
+        "SELECT id, owner_user_id, name, "
+        "starting_capital_minor_units, "
+        "current_capital_minor_units, "
+        "currency_code, minor_unit_digits "
+        "FROM businesses "
+        "WHERE owner_user_id = ? "
+        "ORDER BY id ASC;";
+
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(
+            db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    sqlite3_bind_int(stmt, 1, owner_user_id);
+
+    int result;
+
+    while ((result = sqlite3_step(stmt)) == SQLITE_ROW) {
+        if (*count >= capacity) {
+            sqlite3_finalize(stmt);
+            return MM_ERROR;
+        }
+
+        Business *business = &businesses[*count];
+
+        const unsigned char *name =
+            sqlite3_column_text(stmt, 2);
+
+        const unsigned char *currency =
+            sqlite3_column_text(stmt, 5);
+
+        if (name == NULL || currency == NULL) {
+            sqlite3_finalize(stmt);
+            return MM_DATABASE_ERROR;
+        }
+
+        business->id = sqlite3_column_int(stmt, 0);
+        business->owner_user_id = sqlite3_column_int(stmt, 1);
+
+        snprintf(
+            business->name,
+            sizeof(business->name),
+            "%s",
+            name
+        );
+
+        business->starting_capital_minor_units =
+            sqlite3_column_int64(stmt, 3);
+
+        business->current_capital_minor_units =
+            sqlite3_column_int64(stmt, 4);
+
+        snprintf(
+            business->currency_code,
+            sizeof(business->currency_code),
+            "%s",
+            currency
+        );
+
+        business->minor_unit_digits =
+            sqlite3_column_int(stmt, 6);
+
+        (*count)++;
+    }
+
+    sqlite3_finalize(stmt);
+
+    return result == SQLITE_DONE
+        ? MM_SUCCESS
+        : MM_DATABASE_ERROR;
+}

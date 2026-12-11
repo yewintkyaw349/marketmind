@@ -2,9 +2,68 @@
 #include "finance.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
 
 #include <limits.h>
 #include <stdint.h>
+
+
+/* Record a stock movement inside the caller's active transaction. */
+static MMStatus finance_insert_stock_movement(
+    sqlite3 *db,
+    int business_id,
+    int product_id,
+    const char *product_name,
+    const char *movement_type,
+    const char *direction,
+    int quantity,
+    int64_t unit_cost_minor_units,
+    int64_t value_minor_units,
+    int old_stock,
+    int new_stock,
+    const char *reason,
+    const char *note
+) {
+    const char *sql =
+        "INSERT INTO stock_movements ("
+        "business_id, product_id, product_name, "
+        "movement_type, direction, quantity, "
+        "unit_cost_minor_units, value_minor_units, "
+        "old_stock, new_stock, reason, note"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+    sqlite3_bind_int(stmt, 2, product_id);
+    sqlite3_bind_text(stmt, 3, product_name, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, movement_type, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 5, direction, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 6, quantity);
+    sqlite3_bind_int64(stmt, 7, unit_cost_minor_units);
+    sqlite3_bind_int64(stmt, 8, value_minor_units);
+    sqlite3_bind_int(stmt, 9, old_stock);
+    sqlite3_bind_int(stmt, 10, new_stock);
+    sqlite3_bind_text(
+        stmt, 11, reason != NULL ? reason : "", -1, SQLITE_TRANSIENT
+    );
+    sqlite3_bind_text(
+        stmt, 12, note != NULL ? note : "", -1, SQLITE_TRANSIENT
+    );
+
+    int result = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+
+    return result == SQLITE_DONE ? MM_SUCCESS : MM_DATABASE_ERROR;
+}
+
 
 /*
  * Calculate revenue, cost, gross profit, and margin.
@@ -587,19 +646,63 @@ MMStatus finance_apply_supply_disruption(
         goto rollback;
     }
 
-    for (size_t i = 0; i < count; i++) {
-        sqlite3_reset(update_stmt);
-        sqlite3_clear_bindings(update_stmt);
+    
+for (size_t i = 0; i < count; i++) {
+    sqlite3_reset(update_stmt);
+    sqlite3_clear_bindings(update_stmt);
 
-        sqlite3_bind_int(update_stmt, 1, snapshots[i].new_stock);
-        sqlite3_bind_int(update_stmt, 2, snapshots[i].id);
-        sqlite3_bind_int(update_stmt, 3, business_id);
+    sqlite3_bind_int(update_stmt, 1, snapshots[i].new_stock);
+    sqlite3_bind_int(update_stmt, 2, snapshots[i].id);
+    sqlite3_bind_int(update_stmt, 3, business_id);
 
-        if (sqlite3_step(update_stmt) != SQLITE_DONE ||
-            sqlite3_changes(db) != 1) {
-            goto rollback;
-        }
+    if (sqlite3_step(update_stmt) != SQLITE_DONE ||
+        sqlite3_changes(db) != 1) {
+        goto rollback;
     }
+
+    /* A zero-unit loss changes no stock and needs no movement. */
+    if (snapshots[i].lost == 0) {
+        continue;
+    }
+
+    /* Protect the movement's total-value calculation. */
+    if (snapshots[i].cost < 0 ||
+        snapshots[i].cost > INT64_MAX / snapshots[i].lost) {
+        status = MM_INVALID_INPUT;
+        goto rollback;
+    }
+
+    int64_t lost_value =
+        snapshots[i].cost * snapshots[i].lost;
+
+    char movement_note[128];
+
+    snprintf(
+        movement_note,
+        sizeof(movement_note),
+        "Supply disruption: %.2f%% stock loss",
+        percent_lost
+    );
+
+    if (finance_insert_stock_movement(
+            db,
+            business_id,
+            snapshots[i].id,
+            snapshots[i].name,
+            "ADJUSTMENT",
+            "OUT",
+            snapshots[i].lost,
+            snapshots[i].cost,
+            lost_value,
+            snapshots[i].old_stock,
+            snapshots[i].new_stock,
+            "SUPPLY_DISRUPTION",
+            movement_note
+        ) != MM_SUCCESS) {
+        goto rollback;
+    }
+}
+
 
     sqlite3_finalize(update_stmt);
     update_stmt = NULL;
@@ -715,6 +818,171 @@ rollback:
     return status;
 }
 
+
+static int finance_checked_add_i64(int64_t a, int64_t b, int64_t *result)
+{
+    if (result == NULL)
+        return 0;
+
+    if ((b > 0 && a > INT64_MAX - b) ||
+        (b < 0 && a < INT64_MIN - b)) {
+        return 0;
+    }
+
+    *result = a + b;
+    return 1;
+}
+
+static int finance_checked_mul_i64(int64_t a, int64_t b, int64_t *result)
+{
+    if (result == NULL)
+        return 0;
+
+    if (a == 0 || b == 0) {
+        *result = 0;
+        return 1;
+    }
+
+    if (a > 0) {
+        if (b > 0 && a > INT64_MAX / b)
+            return 0;
+
+        if (b < 0 && b < INT64_MIN / a)
+            return 0;
+    } else {
+        if (b > 0 && a < INT64_MIN / b)
+            return 0;
+
+        if (b < 0 && a < INT64_MAX / b)
+            return 0;
+    }
+
+    *result = a * b;
+    return 1;
+}
+
+static MMStatus finance_read_business_totals(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    int include_summary_fields,
+    FinancialSummary *summary
+) {
+    if (db == NULL || summary == NULL ||
+        owner_user_id <= 0 || business_id <= 0) {
+        return MM_INVALID_INPUT;
+    }
+
+    memset(summary, 0, sizeof(*summary));
+
+    const char *sql =
+        "SELECT "
+        "b.current_capital_minor_units, "
+        "p.id, "
+        "p.cost_price_minor_units, "
+        "p.selling_price_minor_units, "
+        "p.stock_quantity "
+        "FROM businesses b "
+        "LEFT JOIN products p ON p.business_id = b.id "
+        "WHERE b.id = ? AND b.owner_user_id = ? "
+        "ORDER BY p.id;";
+
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK)
+        return MM_DATABASE_ERROR;
+
+    sqlite3_bind_int(stmt, 1, business_id);
+    sqlite3_bind_int(stmt, 2, owner_user_id);
+
+    int result;
+    int business_found = 0;
+    MMStatus status = MM_SUCCESS;
+
+    while ((result = sqlite3_step(stmt)) == SQLITE_ROW) {
+        if (!business_found) {
+            summary->current_capital_minor_units =
+                sqlite3_column_int64(stmt, 0);
+
+            business_found = 1;
+        }
+
+        /* A LEFT JOIN produces one row even when no products exist. */
+        if (sqlite3_column_type(stmt, 1) == SQLITE_NULL)
+            continue;
+
+        int64_t cost = sqlite3_column_int64(stmt, 2);
+        int64_t selling = sqlite3_column_int64(stmt, 3);
+        int64_t stock = sqlite3_column_int64(stmt, 4);
+
+        if (cost < 0 || selling < 0 || stock < 0) {
+            status = MM_DATABASE_ERROR;
+            break;
+        }
+
+        int64_t product_inventory_value;
+
+        if (!finance_checked_mul_i64(
+                cost, stock, &product_inventory_value) ||
+            !finance_checked_add_i64(
+                summary->inventory_value_minor_units,
+                product_inventory_value,
+                &summary->inventory_value_minor_units)) {
+            status = MM_DATABASE_ERROR;
+            break;
+        }
+
+        if (include_summary_fields) {
+            int64_t unit_profit = selling - cost;
+            int64_t product_profit;
+
+            if (!finance_checked_mul_i64(
+                    unit_profit, stock, &product_profit) ||
+                !finance_checked_add_i64(
+                    summary->potential_gross_profit_minor_units,
+                    product_profit,
+                    &summary->potential_gross_profit_minor_units)) {
+                status = MM_DATABASE_ERROR;
+                break;
+            }
+
+            if (summary->total_products == INT_MAX ||
+                !finance_checked_add_i64(
+                    summary->total_stock_units,
+                    stock,
+                    &summary->total_stock_units)) {
+                status = MM_DATABASE_ERROR;
+                break;
+            }
+
+            summary->total_products++;
+        }
+    }
+
+    sqlite3_finalize(stmt);
+
+    if (status != MM_SUCCESS)
+        return status;
+
+    if (!business_found)
+        return MM_NOT_FOUND;
+
+    if (result != SQLITE_DONE)
+        return MM_DATABASE_ERROR;
+
+    if (include_summary_fields &&
+        !finance_checked_add_i64(
+            summary->current_capital_minor_units,
+            summary->inventory_value_minor_units,
+            &summary->total_assets_minor_units)) {
+        return MM_DATABASE_ERROR;
+    }
+
+    return MM_SUCCESS;
+}
+
+
+
 MMStatus finance_inventory_value(
     sqlite3 *db,
     int owner_user_id,
@@ -730,41 +998,25 @@ MMStatus finance_inventory_value(
 
     *value_minor_units = 0;
 
-    const char *sql =
-        "SELECT COALESCE(SUM("
-        "cost_price_minor_units * stock_quantity"
-        "), 0) "
-        "FROM products "
-        "WHERE business_id = ? "
-        "AND EXISTS ("
-        "SELECT 1 FROM businesses "
-        "WHERE businesses.id = products.business_id "
-        "AND businesses.owner_user_id = ?"
-        ");";
+    FinancialSummary totals = {0};
 
-    sqlite3_stmt *stmt = NULL;
+    MMStatus status = finance_read_business_totals(
+        db,
+        owner_user_id,
+        business_id,
+        0,
+        &totals
+    );
 
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
-        return MM_DATABASE_ERROR;
-    }
+    if (status != MM_SUCCESS)
+        return status;
 
-    sqlite3_bind_int(stmt, 1, business_id);
-    sqlite3_bind_int(stmt, 2, owner_user_id);
-
-    int result = sqlite3_step(stmt);
-
-    if (result == SQLITE_ROW) {
-        *value_minor_units = sqlite3_column_int64(stmt, 0);
-    }
-
-    sqlite3_finalize(stmt);
-
-    if (result != SQLITE_ROW) {
-        return MM_DATABASE_ERROR;
-    }
+    *value_minor_units = totals.inventory_value_minor_units;
 
     return MM_SUCCESS;
 }
+
+
 
 MMStatus finance_get_summary(
     sqlite3 *db,
@@ -781,63 +1033,24 @@ MMStatus finance_get_summary(
 
     memset(summary, 0, sizeof(*summary));
 
-    const char *sql =
-        "SELECT "
-        "b.current_capital_minor_units, "
-        "COALESCE(SUM(p.cost_price_minor_units * p.stock_quantity), 0), "
-        "COALESCE(SUM((p.selling_price_minor_units - "
-        "p.cost_price_minor_units) * p.stock_quantity), 0), "
-        "COUNT(p.id), "
-        "COALESCE(SUM(p.stock_quantity), 0) "
-        "FROM businesses b "
-        "LEFT JOIN products p ON p.business_id = b.id "
-        "WHERE b.id = ? AND b.owner_user_id = ? "
-        "GROUP BY b.id;";
+    FinancialSummary totals = {0};
 
-    sqlite3_stmt *stmt = NULL;
+    MMStatus status = finance_read_business_totals(
+        db,
+        owner_user_id,
+        business_id,
+        1,
+        &totals
+    );
 
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
-        return MM_DATABASE_ERROR;
-    }
+    if (status != MM_SUCCESS)
+        return status;
 
-    sqlite3_bind_int(stmt, 1, business_id);
-    sqlite3_bind_int(stmt, 2, owner_user_id);
-
-    int result = sqlite3_step(stmt);
-
-    if (result == SQLITE_ROW) {
-        summary->current_capital_minor_units =
-            sqlite3_column_int64(stmt, 0);
-
-        summary->inventory_value_minor_units =
-            sqlite3_column_int64(stmt, 1);
-
-        summary->potential_gross_profit_minor_units =
-            sqlite3_column_int64(stmt, 2);
-
-        summary->total_assets_minor_units =
-            summary->current_capital_minor_units +
-            summary->inventory_value_minor_units;
-
-        summary->total_products =
-            sqlite3_column_int(stmt, 3);
-
-        summary->total_stock_units =
-            sqlite3_column_int64(stmt, 4);
-    }
-
-    sqlite3_finalize(stmt);
-
-    if (result == SQLITE_DONE) {
-        return MM_NOT_FOUND;
-    }
-
-    if (result != SQLITE_ROW) {
-        return MM_DATABASE_ERROR;
-    }
+    *summary = totals;
 
     return MM_SUCCESS;
 }
+
 
 MMStatus finance_get_event_history(
     sqlite3 *db,
@@ -852,11 +1065,55 @@ MMStatus finance_get_event_history(
         business_id <= 0 ||
         events == NULL ||
         capacity == 0 ||
-        count == NULL) {
+        count == NULL ||
+        capacity > SIZE_MAX / sizeof(*events) ||
+        (uintmax_t)capacity > (uintmax_t)INT64_MAX) {
         return MM_INVALID_INPUT;
     }
 
     *count = 0;
+
+    /*
+     * Verify business ownership first.
+     * Missing and unauthorized businesses both return MM_NOT_FOUND.
+     */
+    const char *verify_sql =
+        "SELECT 1 "
+        "FROM businesses "
+        "WHERE id = ?1 AND owner_user_id = ?2;";
+
+    sqlite3_stmt *verify_stmt = NULL;
+
+    int rc = sqlite3_prepare_v2(
+        db, verify_sql, -1, &verify_stmt, NULL
+    );
+
+    if (rc != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    rc = sqlite3_bind_int(verify_stmt, 1, business_id);
+
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_bind_int(verify_stmt, 2, owner_user_id);
+    }
+
+    if (rc != SQLITE_OK) {
+        sqlite3_finalize(verify_stmt);
+        return MM_DATABASE_ERROR;
+    }
+
+    rc = sqlite3_step(verify_stmt);
+
+    int finalize_rc = sqlite3_finalize(verify_stmt);
+
+    if (rc == SQLITE_DONE) {
+        return MM_NOT_FOUND;
+    }
+
+    if (rc != SQLITE_ROW || finalize_rc != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
 
     const char *sql =
         "SELECT "
@@ -869,44 +1126,62 @@ MMStatus finance_get_event_history(
         "e.units_lost, "
         "e.created_at "
         "FROM market_events e "
-        "JOIN businesses b ON b.id = e.business_id "
-        "WHERE e.business_id = ? "
-        "AND b.owner_user_id = ? "
+        "WHERE e.business_id = ?1 "
         "ORDER BY e.created_at DESC, e.id DESC "
-        "LIMIT ?;";
+        "LIMIT ?2;";
 
     sqlite3_stmt *stmt = NULL;
 
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+    rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
+
+    if (rc != SQLITE_OK) {
         return MM_DATABASE_ERROR;
     }
 
-    sqlite3_bind_int(stmt, 1, business_id);
-    sqlite3_bind_int(stmt, 2, owner_user_id);
-    sqlite3_bind_int64(stmt, 3, (sqlite3_int64)capacity);
+    rc = sqlite3_bind_int(stmt, 1, business_id);
 
-    int result;
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_bind_int64(
+            stmt, 2, (sqlite3_int64)capacity
+        );
+    }
 
-    while ((result = sqlite3_step(stmt)) == SQLITE_ROW) {
-        MarketEvent *event = &events[*count];
+    if (rc != SQLITE_OK) {
+        sqlite3_finalize(stmt);
+        return MM_DATABASE_ERROR;
+    }
+
+    size_t loaded = 0;
+
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        MarketEvent *event = &events[loaded];
 
         memset(event, 0, sizeof(*event));
 
         event->id = sqlite3_column_int(stmt, 0);
         event->business_id = sqlite3_column_int(stmt, 1);
 
+        const unsigned char *event_type =
+            sqlite3_column_text(stmt, 2);
+
+        const unsigned char *description =
+            sqlite3_column_text(stmt, 3);
+
+        const unsigned char *created_at =
+            sqlite3_column_text(stmt, 7);
+
         snprintf(
             event->event_type,
             sizeof(event->event_type),
             "%s",
-            (const char *)sqlite3_column_text(stmt, 2)
+            event_type != NULL ? (const char *)event_type : ""
         );
 
         snprintf(
             event->description,
             sizeof(event->description),
             "%s",
-            (const char *)sqlite3_column_text(stmt, 3)
+            description != NULL ? (const char *)description : ""
         );
 
         event->rate_percent = sqlite3_column_double(stmt, 4);
@@ -917,17 +1192,20 @@ MMStatus finance_get_event_history(
             event->created_at,
             sizeof(event->created_at),
             "%s",
-            (const char *)sqlite3_column_text(stmt, 7)
+            created_at != NULL ? (const char *)created_at : ""
         );
 
-        (*count)++;
+        loaded++;
     }
 
-    sqlite3_finalize(stmt);
+    finalize_rc = sqlite3_finalize(stmt);
 
-    if (result != SQLITE_DONE) {
+    if (rc != SQLITE_DONE || finalize_rc != SQLITE_OK) {
+        memset(events, 0, loaded * sizeof(*events));
         return MM_DATABASE_ERROR;
     }
+
+    *count = loaded;
 
     return MM_SUCCESS;
 }
@@ -947,44 +1225,60 @@ MMStatus finance_get_event_items(
         event_id <= 0 ||
         items == NULL ||
         capacity == 0 ||
-        count == NULL) {
+        count == NULL ||
+        capacity > SIZE_MAX / sizeof(*items) ||
+        (uintmax_t)capacity > (uintmax_t)INT64_MAX) {
         return MM_INVALID_INPUT;
     }
 
     *count = 0;
 
     /*
-     * First verify that the event belongs to a business
+     * Verify that the event belongs to a business
      * owned by the requesting user.
      */
     const char *verify_sql =
         "SELECT 1 "
         "FROM market_events e "
         "JOIN businesses b ON b.id = e.business_id "
-        "WHERE e.id = ? "
-        "AND e.business_id = ? "
-        "AND b.owner_user_id = ?;";
+        "WHERE e.id = ?1 "
+        "AND e.business_id = ?2 "
+        "AND b.owner_user_id = ?3;";
 
     sqlite3_stmt *verify_stmt = NULL;
 
-    if (sqlite3_prepare_v2(
-            db, verify_sql, -1, &verify_stmt, NULL) != SQLITE_OK) {
+    int rc = sqlite3_prepare_v2(
+        db, verify_sql, -1, &verify_stmt, NULL
+    );
+
+    if (rc != SQLITE_OK) {
         return MM_DATABASE_ERROR;
     }
 
-    sqlite3_bind_int(verify_stmt, 1, event_id);
-    sqlite3_bind_int(verify_stmt, 2, business_id);
-    sqlite3_bind_int(verify_stmt, 3, owner_user_id);
+    rc = sqlite3_bind_int(verify_stmt, 1, event_id);
 
-    int result = sqlite3_step(verify_stmt);
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_bind_int(verify_stmt, 2, business_id);
+    }
 
-    sqlite3_finalize(verify_stmt);
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_bind_int(verify_stmt, 3, owner_user_id);
+    }
 
-    if (result == SQLITE_DONE) {
+    if (rc != SQLITE_OK) {
+        sqlite3_finalize(verify_stmt);
+        return MM_DATABASE_ERROR;
+    }
+
+    rc = sqlite3_step(verify_stmt);
+
+    int finalize_rc = sqlite3_finalize(verify_stmt);
+
+    if (rc == SQLITE_DONE) {
         return MM_NOT_FOUND;
     }
 
-    if (result != SQLITE_ROW) {
+    if (rc != SQLITE_ROW || finalize_rc != SQLITE_OK) {
         return MM_DATABASE_ERROR;
     }
 
@@ -1005,33 +1299,48 @@ MMStatus finance_get_event_items(
         "old_stock, "
         "new_stock "
         "FROM market_event_items "
-        "WHERE event_id = ? "
+        "WHERE event_id = ?1 "
         "ORDER BY id ASC "
-        "LIMIT ?;";
+        "LIMIT ?2;";
 
     sqlite3_stmt *stmt = NULL;
 
-    if (sqlite3_prepare_v2(
-            db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+    rc = sqlite3_prepare_v2(db, sql, -1, &stmt, NULL);
+
+    if (rc != SQLITE_OK) {
         return MM_DATABASE_ERROR;
     }
 
-    sqlite3_bind_int(stmt, 1, event_id);
-    sqlite3_bind_int64(stmt, 2, (sqlite3_int64)capacity);
+    rc = sqlite3_bind_int(stmt, 1, event_id);
 
-    while ((result = sqlite3_step(stmt)) == SQLITE_ROW) {
-        MarketEventItem *item = &items[*count];
+    if (rc == SQLITE_OK) {
+        rc = sqlite3_bind_int64(
+            stmt, 2, (sqlite3_int64)capacity
+        );
+    }
+
+    if (rc != SQLITE_OK) {
+        sqlite3_finalize(stmt);
+        return MM_DATABASE_ERROR;
+    }
+
+    size_t loaded = 0;
+
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        MarketEventItem *item = &items[loaded];
 
         memset(item, 0, sizeof(*item));
 
         item->id = sqlite3_column_int(stmt, 0);
         item->event_id = sqlite3_column_int(stmt, 1);
 
-        item->product_id = sqlite3_column_type(stmt, 2) == SQLITE_NULL
-            ? 0
-            : sqlite3_column_int(stmt, 2);
+        item->product_id =
+            sqlite3_column_type(stmt, 2) == SQLITE_NULL
+                ? 0
+                : sqlite3_column_int(stmt, 2);
 
-        const unsigned char *name = sqlite3_column_text(stmt, 3);
+        const unsigned char *name =
+            sqlite3_column_text(stmt, 3);
 
         snprintf(
             item->product_name,
@@ -1040,24 +1349,32 @@ MMStatus finance_get_event_items(
             name != NULL ? (const char *)name : ""
         );
 
-        item->old_cost_minor_units = sqlite3_column_int64(stmt, 4);
-        item->new_cost_minor_units = sqlite3_column_int64(stmt, 5);
+        item->old_cost_minor_units =
+            sqlite3_column_int64(stmt, 4);
 
-        item->old_selling_minor_units = sqlite3_column_int64(stmt, 6);
-        item->new_selling_minor_units = sqlite3_column_int64(stmt, 7);
+        item->new_cost_minor_units =
+            sqlite3_column_int64(stmt, 5);
+
+        item->old_selling_minor_units =
+            sqlite3_column_int64(stmt, 6);
+
+        item->new_selling_minor_units =
+            sqlite3_column_int64(stmt, 7);
 
         item->old_stock = sqlite3_column_int(stmt, 8);
         item->new_stock = sqlite3_column_int(stmt, 9);
 
-        (*count)++;
+        loaded++;
     }
 
-    sqlite3_finalize(stmt);
+    finalize_rc = sqlite3_finalize(stmt);
 
-    if (result != SQLITE_DONE) {
-        *count = 0;
+    if (rc != SQLITE_DONE || finalize_rc != SQLITE_OK) {
+        memset(items, 0, loaded * sizeof(*items));
         return MM_DATABASE_ERROR;
     }
+
+    *count = loaded;
 
     return MM_SUCCESS;
 }

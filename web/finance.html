@@ -1,0 +1,277 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Finance | MarketMind</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<header class="topbar">
+    <a href="/dashboard.html" class="brand">MarketMind</a>
+
+    <nav class="inventory-nav">
+        <a href="/dashboard.html">Dashboard</a>
+        <a href="/businesses.html">Businesses</a>
+        <a href="/inventory.html">Inventory</a>
+        <a href="/simulation.html">Simulation</a>
+        <a href="/finance.html" class="active">Finance</a>
+    </nav>
+
+    <button id="logoutButton" class="secondary-button">Logout</button>
+</header>
+
+<main class="inventory-container finance-container">
+
+    <section class="finance-heading">
+        <div>
+            <p class="eyebrow">BUSINESS MANAGEMENT</p>
+            <h1>Financial Centre</h1>
+            <p class="muted">Understand your business finances, calculate profitability and simulate economic events.</p>
+        </div>
+
+        <div class="finance-business-selector">
+            <label for="businessSelect">Active business</label>
+            <select id="businessSelect">
+                <option value="">Loading businesses...</option>
+            </select>
+            <p id="businessInformation" class="muted"></p>
+        </div>
+    </section>
+
+    <div id="financeMessage" class="message" role="status"></div>
+
+    <!-- FINANCIAL OVERVIEW -->
+    <section class="finance-section">
+        <div class="finance-section-heading">
+            <div>
+                <p class="eyebrow">FINANCIAL POSITION</p>
+                <h2>Business Overview</h2>
+            </div>
+            <button id="refreshButton" class="secondary-button">Refresh</button>
+        </div>
+
+        <div class="inventory-statistics finance-statistics">
+            <article class="inventory-stat-card">
+                <span class="card-label">Current Capital</span>
+                <strong id="currentCapital">—</strong>
+                <span class="muted">Available business capital</span>
+            </article>
+
+            <article class="inventory-stat-card">
+                <span class="card-label">Inventory Value</span>
+                <strong id="inventoryValue">—</strong>
+                <span class="muted">Cost value of current stock</span>
+            </article>
+
+            <article class="inventory-stat-card">
+                <span class="card-label">Potential Gross Profit</span>
+                <strong id="potentialProfit">—</strong>
+                <span class="muted">Potential profit from current stock</span>
+            </article>
+
+            <article class="inventory-stat-card">
+                <span class="card-label">Total Assets</span>
+                <strong id="totalAssets">—</strong>
+                <span class="muted">Capital plus inventory value</span>
+            </article>
+
+            <article class="inventory-stat-card">
+                <span class="card-label">Products</span>
+                <strong id="totalProducts">—</strong>
+                <span class="muted">Registered products</span>
+            </article>
+
+            <article class="inventory-stat-card">
+                <span class="card-label">Stock Units</span>
+                <strong id="totalStock">—</strong>
+                <span class="muted">Total units in inventory</span>
+            </article>
+        </div>
+    </section>
+
+    <!-- CALCULATORS -->
+    <section class="finance-section">
+        <div class="finance-section-heading">
+            <div>
+                <p class="eyebrow">FINANCIAL TOOLS</p>
+                <h2>Calculators</h2>
+            </div>
+        </div>
+
+        <div class="finance-grid">
+
+            <article class="inventory-panel finance-panel">
+                <h3>Product Profit Calculator</h3>
+                <p class="muted">Calculate revenue, cost and gross profit using an existing product.</p>
+
+                <form id="productCalculationForm">
+                    <label for="calculationProduct">Product</label>
+                    <select id="calculationProduct" required>
+                        <option value="">Select a product</option>
+                    </select>
+
+                    <label for="calculationUnits">Units to sell</label>
+                    <input id="calculationUnits" type="number" min="0" step="1" value="1" required>
+
+                    <button type="submit" class="primary-button">Calculate Profit</button>
+                </form>
+
+                <div id="productCalculationResult" class="finance-result" aria-live="polite">
+                    <p class="muted">Your calculation will appear here.</p>
+                </div>
+            </article>
+
+            <article class="inventory-panel finance-panel">
+                <h3>Profit Margin Calculator</h3>
+                <p class="muted">Calculate the percentage of revenue retained as profit or loss.</p>
+
+                <form id="marginCalculationForm">
+                    <label for="marginRevenue">Revenue</label>
+                    <input id="marginRevenue" type="number" min="0" step="any" placeholder="e.g. 10000" required>
+
+                    <label for="marginProfit">Profit or loss</label>
+                    <input id="marginProfit" type="number" step="any" placeholder="e.g. -1500" required>
+
+                    <button type="submit" class="primary-button">Calculate Margin</button>
+                </form>
+
+                <div id="marginCalculationResult" class="finance-result" aria-live="polite">
+                    <p class="muted">Your calculation will appear here.</p>
+                </div>
+            </article>
+
+            <article class="inventory-panel finance-panel">
+                <h3>Break-even Calculator</h3>
+                <p class="muted">Find the number of units you need to sell to cover fixed costs.</p>
+
+                <form id="breakEvenForm">
+                    <label for="breakEvenSelling">Selling price per unit</label>
+                    <input id="breakEvenSelling" type="number" min="0" step="any" required>
+
+                    <label for="breakEvenCost">Cost per unit</label>
+                    <input id="breakEvenCost" type="number" min="0" step="any" required>
+
+                    <label for="breakEvenFixed">Fixed costs</label>
+                    <input id="breakEvenFixed" type="number" min="0" step="any" required>
+
+                    <button type="submit" class="primary-button">Calculate Break-even</button>
+                </form>
+
+                <div id="breakEvenResult" class="finance-result" aria-live="polite">
+                    <p class="muted">Your calculation will appear here.</p>
+                </div>
+            </article>
+
+        </div>
+    </section>
+
+    <!-- ECONOMIC SIMULATION -->
+    <section class="finance-section">
+        <div class="finance-section-heading">
+            <div>
+                <p class="eyebrow">ECONOMIC SIMULATION</p>
+                <h2>Market Events</h2>
+                <p class="muted">Apply economic conditions to your business and observe their effects.</p>
+            </div>
+        </div>
+
+        <div class="finance-grid">
+
+            <article class="inventory-panel finance-panel">
+                <h3>Inflation</h3>
+                <p class="muted">Increase the cost prices of your products to simulate inflation.</p>
+
+                <form id="inflationForm">
+                    <label for="inflationRate">Inflation rate (%)</label>
+                    <input id="inflationRate" type="number" min="0.01" max="10000" step="any" placeholder="e.g. 5.5" required>
+
+                    <label class="finance-checkbox">
+                        <input id="passInflationToPrice" type="checkbox">
+                        Pass inflation on to selling prices
+                    </label>
+
+                    <button type="submit" class="primary-button">Apply Inflation</button>
+                </form>
+
+                <div id="inflationResult" class="finance-result" aria-live="polite">
+                    <p class="muted">No inflation event applied.</p>
+                </div>
+            </article>
+
+            <article class="inventory-panel finance-panel">
+                <h3>Supply Disruption</h3>
+                <p class="muted">Simulate a reduction in available stock due to supply problems.</p>
+
+                <form id="disruptionForm">
+                    <label for="disruptionProduct">Affected products</label>
+                    <select id="disruptionProduct">
+                        <option value="0">All products</option>
+                    </select>
+
+                    <label for="disruptionPercentage">Stock lost (%)</label>
+                    <input id="disruptionPercentage" type="number" min="0.01" max="100" step="any" placeholder="e.g. 20" required>
+
+                    <button type="submit" class="primary-button">Apply Disruption</button>
+                </form>
+
+                <div id="disruptionResult" class="finance-result" aria-live="polite">
+                    <p class="muted">No supply disruption applied.</p>
+                </div>
+            </article>
+
+        </div>
+    </section>
+
+    <!-- EVENT HISTORY -->
+    <section class="finance-section">
+        <div class="finance-section-heading">
+            <div>
+                <p class="eyebrow">BUSINESS RECORDS</p>
+                <h2>Economic Event History</h2>
+            </div>
+        </div>
+
+        <div class="inventory-panel">
+            <div id="eventHistory" class="finance-history-list">
+                <p class="muted">Loading event history...</p>
+            </div>
+        </div>
+
+        <div class="inventory-panel finance-event-details">
+            <h3>Event Details</h3>
+            <p id="eventDetailsHeading" class="muted">Select an event to inspect its affected products.</p>
+            <div id="eventItems" class="finance-history-list">
+                <p class="muted">No event selected.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- STOCK MOVEMENT HISTORY -->
+    <section class="finance-section">
+        <div class="finance-section-heading">
+            <div>
+                <p class="eyebrow">INVENTORY RECORDS</p>
+                <h2>Stock Movement History</h2>
+            </div>
+        </div>
+
+        <div class="inventory-panel">
+            <div id="stockMovementHistory" class="finance-history-list">
+                <p class="muted">Loading stock movements...</p>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<script type="module" src="/js/auth.js"></script>
+<script type="module" src="/js/finance.js"></script>
+
+</body>
+</html>

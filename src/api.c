@@ -4,7 +4,10 @@
 #include "common.h"
 #include "business.h"
 #include "inventory.h"
+#include "finance.h"
+#include <stdarg.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -226,6 +229,146 @@ static int json_get_int64(
     return 1;
 }
 
+
+/*
+ * Read a signed 64-bit integer JSON property.
+ *
+ * Unlike json_get_int64(), this also accepts negative values.
+ * Used for values such as profit, which can represent a loss.
+ */
+static int json_get_signed_int64(
+    const char *json,
+    const char *key,
+    int64_t *output
+) {
+    if (json == NULL || key == NULL || output == NULL) {
+        return 0;
+    }
+
+    char pattern[128];
+
+    int length = snprintf(
+        pattern,
+        sizeof(pattern),
+        "\"%s\"",
+        key
+    );
+
+    if (length <= 0 || (size_t)length >= sizeof(pattern)) {
+        return 0;
+    }
+
+    const char *position = strstr(json, pattern);
+
+    if (position == NULL) {
+        return 0;
+    }
+
+    position += strlen(pattern);
+
+    while (isspace((unsigned char)*position)) {
+        position++;
+    }
+
+    if (*position++ != ':') {
+        return 0;
+    }
+
+    while (isspace((unsigned char)*position)) {
+        position++;
+    }
+
+    errno = 0;
+
+    char *end = NULL;
+    long long value = strtoll(position, &end, 10);
+
+    if (errno == ERANGE || end == position) {
+        return 0;
+    }
+
+    while (isspace((unsigned char)*end)) {
+        end++;
+    }
+
+    if (*end != ',' && *end != '}') {
+        return 0;
+    }
+
+    *output = (int64_t)value;
+    return 1;
+}
+
+
+/*
+ * Read a finite JSON number, including decimal values.
+ *
+ * Example:
+ * {"rate_percent": 5.5}
+ */
+static int json_get_double(
+    const char *json,
+    const char *key,
+    double *output
+) {
+    if (json == NULL || key == NULL || output == NULL) {
+        return 0;
+    }
+
+    char pattern[128];
+
+    int length = snprintf(
+        pattern,
+        sizeof(pattern),
+        "\"%s\"",
+        key
+    );
+
+    if (length <= 0 || (size_t)length >= sizeof(pattern)) {
+        return 0;
+    }
+
+    const char *position = strstr(json, pattern);
+
+    if (position == NULL) {
+        return 0;
+    }
+
+    position += strlen(pattern);
+
+    while (isspace((unsigned char)*position)) {
+        position++;
+    }
+
+    if (*position++ != ':') {
+        return 0;
+    }
+
+    while (isspace((unsigned char)*position)) {
+        position++;
+    }
+
+    errno = 0;
+
+    char *end = NULL;
+    double value = strtod(position, &end);
+
+    if (end == position || errno == ERANGE || !isfinite(value)) {
+        return 0;
+    }
+
+    while (isspace((unsigned char)*end)) {
+        end++;
+    }
+
+    if (*end != ',' && *end != '}') {
+        return 0;
+    }
+
+    *output = value;
+    return 1;
+}
+
 /* Append a JSON-escaped string to an output buffer. */
 static int json_append_escaped(
     char *output,
@@ -266,6 +409,38 @@ static int json_append_escaped(
         *used += length;
     }
 
+    return 1;
+}
+/* Safely append formatted text to a JSON response buffer. */
+static int api_append_format(
+    char *output,
+    size_t capacity,
+    size_t *used,
+    const char *format,
+    ...
+) {
+    if (output == NULL || used == NULL ||
+        format == NULL || *used >= capacity) {
+        return 0;
+    }
+
+    va_list args;
+    va_start(args, format);
+
+    int written = vsnprintf(
+        output + *used,
+        capacity - *used,
+        format,
+        args
+    );
+
+    va_end(args);
+
+    if (written < 0 || (size_t)written >= capacity - *used) {
+        return 0;
+    }
+
+    *used += (size_t)written;
     return 1;
 }
 
@@ -1610,7 +1785,200 @@ static void handle_stock_movements(
 
     api_set_response(response, 200, body);
 }
+/* GET /api/businesses/{business_id}/events */
+static void handle_event_history(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    MarketEvent events[100];
+    size_t count = 0;
 
+    MMStatus status = finance_get_event_history(
+        db,
+        user->id,
+        business_id,
+        events,
+        100,
+        &count
+    );
+
+    if (status == MM_NOT_FOUND) {
+        api_error(response, 404, "Business not found");
+        return;
+    }
+
+    if (status == MM_INVALID_INPUT) {
+        api_error(response, 400, "Invalid event history request");
+        return;
+    }
+
+    if (status != MM_SUCCESS) {
+        api_error(response, 500, "Could not retrieve event history");
+        return;
+    }
+
+    char body[API_BODY_SIZE];
+    size_t used = 0;
+
+    if (!api_append_format(
+            body, sizeof(body), &used,
+            "{\"success\":true,\"events\":["
+        )) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        if (i > 0 &&
+            !api_append_format(body, sizeof(body), &used, ",")) {
+            api_error(response, 500, "Response too large");
+            return;
+        }
+
+        if (!api_append_format(
+                body, sizeof(body), &used,
+                "{\"id\":%d,\"business_id\":%d,\"event_type\":\"",
+                events[i].id,
+                events[i].business_id
+            ) ||
+            !json_append_escaped(
+                body, sizeof(body), &used, events[i].event_type
+            ) ||
+            !api_append_format(
+                body, sizeof(body), &used,
+                "\",\"description\":\""
+            ) ||
+            !json_append_escaped(
+                body, sizeof(body), &used, events[i].description
+            ) ||
+            !api_append_format(
+                body, sizeof(body), &used,
+                "\",\"rate_percent\":%.2f,"
+                "\"products_affected\":%d,"
+                "\"units_lost\":%d,"
+                "\"created_at\":\"",
+                events[i].rate_percent,
+                events[i].products_affected,
+                events[i].units_lost
+            ) ||
+            !json_append_escaped(
+                body, sizeof(body), &used, events[i].created_at
+            ) ||
+            !api_append_format(
+                body, sizeof(body), &used, "\"}"
+            )) {
+            api_error(response, 500, "Response too large");
+            return;
+        }
+    }
+
+    if (!api_append_format(
+            body, sizeof(body), &used, "]}"
+        )) {
+        api_error(response, 500, "Response too large");
+        return;
+    }
+
+    api_set_response(response, 200, body);
+}
+
+
+/* GET /api/businesses/{business_id}/events/{event_id}/items */
+static void handle_event_items(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user,
+    int business_id,
+    int event_id
+) {
+    MarketEventItem items[100];
+    size_t count = 0;
+
+    MMStatus status = finance_get_event_items(
+        db,
+        user->id,
+        business_id,
+        event_id,
+        items,
+        100,
+        &count
+    );
+
+    if (status == MM_NOT_FOUND) {
+        api_error(response, 404, "Event not found");
+        return;
+    }
+
+    if (status == MM_INVALID_INPUT) {
+        api_error(response, 400, "Invalid event items request");
+        return;
+    }
+
+    if (status != MM_SUCCESS) {
+        api_error(response, 500, "Could not retrieve event items");
+        return;
+    }
+
+    char body[API_BODY_SIZE];
+    size_t used = 0;
+
+    if (!api_append_format(
+            body, sizeof(body), &used,
+            "{\"success\":true,\"items\":["
+        )) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    for (size_t i = 0; i < count; i++) {
+        if (i > 0 &&
+            !api_append_format(body, sizeof(body), &used, ",")) {
+            api_error(response, 500, "Response too large");
+            return;
+        }
+
+        if (!api_append_format(
+                body, sizeof(body), &used,
+                "{\"id\":%d,\"event_id\":%d,\"product_id\":%d,"
+                "\"product_name\":\"",
+                items[i].id,
+                items[i].event_id,
+                items[i].product_id
+            ) ||
+            !json_append_escaped(
+                body, sizeof(body), &used, items[i].product_name
+            ) ||
+            !api_append_format(
+                body, sizeof(body), &used,
+                "\",\"old_cost_minor_units\":%lld,"
+                "\"new_cost_minor_units\":%lld,"
+                "\"old_selling_minor_units\":%lld,"
+                "\"new_selling_minor_units\":%lld,"
+                "\"old_stock\":%d,"
+                "\"new_stock\":%d}",
+                (long long)items[i].old_cost_minor_units,
+                (long long)items[i].new_cost_minor_units,
+                (long long)items[i].old_selling_minor_units,
+                (long long)items[i].new_selling_minor_units,
+                items[i].old_stock,
+                items[i].new_stock
+            )) {
+            api_error(response, 500, "Response too large");
+            return;
+        }
+    }
+
+    if (!api_append_format(
+            body, sizeof(body), &used, "]}"
+        )) {
+        api_error(response, 500, "Response too large");
+        return;
+    }
+
+    api_set_response(response, 200, body);
+}
 
 
 /* GET /api/businesses/{business_id}/products */
@@ -1975,6 +2343,423 @@ static void handle_inventory_delete(
     );
 }
 
+static void handle_event_inflation(
+    sqlite3 *db,
+    const ApiRequest *request,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    double rate_percent = 0.0;
+    int64_t pass_to_price_value = 0;
+
+    if (!json_get_double(
+            request->body,
+            "rate_percent",
+            &rate_percent
+        ) ||
+        !json_get_int64(
+            request->body,
+            "pass_to_price",
+            &pass_to_price_value
+        ) ||
+        pass_to_price_value > 1) {
+        api_error(response, 400, "Invalid inflation parameters");
+        return;
+    }
+
+    int changed_count = 0;
+
+    MMStatus status = finance_apply_inflation(
+        db,
+        user->id,
+        business_id,
+        rate_percent,
+        (int)pass_to_price_value,
+        &changed_count
+    );
+
+    if (status == MM_INVALID_INPUT) {
+        api_error(response, 400, "Invalid inflation parameters");
+        return;
+    }
+
+    if (status == MM_NOT_FOUND) {
+        api_error(response, 404, "Business not found");
+        return;
+    }
+
+    if (status != MM_SUCCESS) {
+        api_error(response, 500, "Failed to apply inflation");
+        return;
+    }
+
+    char body[128];
+
+    snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"changed_count\":%d}",
+        changed_count
+    );
+
+    api_set_response(response, 200, body);
+}
+
+
+static void handle_event_supply_disruption(
+    sqlite3 *db,
+    const ApiRequest *request,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    int64_t product_id_value = 0;
+    double percent_lost = 0.0;
+
+    if (!json_get_int64(
+            request->body,
+            "product_id",
+            &product_id_value
+        ) ||
+        product_id_value > INT_MAX ||
+        !json_get_double(
+            request->body,
+            "percent_lost",
+            &percent_lost
+        )) {
+        api_error(response, 400, "Invalid supply disruption parameters");
+        return;
+    }
+
+    int units_lost = 0;
+
+    MMStatus status = finance_apply_supply_disruption(
+        db,
+        user->id,
+        business_id,
+        (int)product_id_value,
+        percent_lost,
+        &units_lost
+    );
+
+    if (status == MM_INVALID_INPUT) {
+        api_error(response, 400, "Invalid supply disruption parameters");
+        return;
+    }
+
+    if (status == MM_NOT_FOUND) {
+        api_error(response, 404, "Business or product not found");
+        return;
+    }
+
+    if (status != MM_SUCCESS) {
+        api_error(response, 500, "Failed to apply supply disruption");
+        return;
+    }
+
+    char body[128];
+
+    snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"units_lost\":%d}",
+        units_lost
+    );
+
+    api_set_response(response, 200, body);
+}
+
+/* =========================================================
+   FINANCE API HANDLERS
+   ========================================================= */
+
+/* GET /api/businesses/{id}/finance/summary */
+static void handle_finance_summary(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    FinancialSummary summary = {0};
+
+    MMStatus status = finance_get_summary(
+        db,
+        user->id,
+        business_id,
+        &summary
+    );
+
+    if (status == MM_NOT_FOUND) {
+        api_error(response, 404, "Business not found");
+        return;
+    }
+
+    if (status != MM_SUCCESS) {
+        api_error(response, 500, "Could not retrieve financial summary");
+        return;
+    }
+
+    char body[1024];
+
+    snprintf(
+        body,
+        sizeof(body),
+        "{"
+            "\"success\":true,"
+            "\"summary\":{"
+                "\"current_capital_minor_units\":%lld,"
+                "\"inventory_value_minor_units\":%lld,"
+                "\"potential_gross_profit_minor_units\":%lld,"
+                "\"total_assets_minor_units\":%lld,"
+                "\"total_products\":%d,"
+                "\"total_stock_units\":%lld"
+            "}"
+        "}",
+        (long long)summary.current_capital_minor_units,
+        (long long)summary.inventory_value_minor_units,
+        (long long)summary.potential_gross_profit_minor_units,
+        (long long)summary.total_assets_minor_units,
+        summary.total_products,
+        (long long)summary.total_stock_units
+    );
+
+    api_set_response(response, 200, body);
+}
+
+
+/* GET /api/businesses/{id}/finance/inventory-value */
+static void handle_finance_inventory_value(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    int64_t value_minor_units = 0;
+
+    MMStatus status = finance_inventory_value(
+        db,
+        user->id,
+        business_id,
+        &value_minor_units
+    );
+
+    if (status == MM_NOT_FOUND) {
+        api_error(response, 404, "Business not found");
+        return;
+    }
+
+    if (status != MM_SUCCESS) {
+        api_error(response, 500, "Could not calculate inventory value");
+        return;
+    }
+
+    char body[256];
+
+    snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"value_minor_units\":%lld}",
+        (long long)value_minor_units
+    );
+
+    api_set_response(response, 200, body);
+}
+
+
+/*
+ * POST /api/businesses/{id}/finance/product-calculation
+ *
+ * Body:
+ * {
+ *   "cost_price_minor_units": 10000,
+ *   "selling_price_minor_units": 15000,
+ *   "units": 5
+ * }
+ */
+static void handle_finance_product_calculation(
+    const ApiRequest *request,
+    ApiResponse *response
+) {
+    int64_t cost_price = 0;
+    int64_t selling_price = 0;
+    int64_t units_value = 0;
+
+    if (!json_get_int64(
+            request->body,
+            "cost_price_minor_units",
+            &cost_price
+        ) ||
+        !json_get_int64(
+            request->body,
+            "selling_price_minor_units",
+            &selling_price
+        ) ||
+        !json_get_int64(
+            request->body,
+            "units",
+            &units_value
+        ) ||
+        units_value > INT_MAX) {
+        api_error(response, 400, "Invalid product calculation parameters");
+        return;
+    }
+
+    ProductFinancials result = {0};
+
+    MMStatus status = finance_calculate_product(
+        cost_price,
+        selling_price,
+        (int)units_value,
+        &result
+    );
+
+    if (status == MM_INVALID_INPUT) {
+        api_error(response, 400, "Invalid product calculation parameters");
+        return;
+    }
+
+    if (status != MM_SUCCESS) {
+        api_error(response, 500, "Could not calculate product financials");
+        return;
+    }
+
+    char body[512];
+
+    snprintf(
+        body,
+        sizeof(body),
+        "{"
+            "\"success\":true,"
+            "\"revenue_minor_units\":%lld,"
+            "\"cost_minor_units\":%lld,"
+            "\"gross_profit_minor_units\":%lld,"
+            "\"profit_margin_percent\":%.2f"
+        "}",
+        (long long)result.revenue_minor_units,
+        (long long)result.cost_minor_units,
+        (long long)result.gross_profit_minor_units,
+        result.profit_margin_percent
+    );
+
+    api_set_response(response, 200, body);
+}
+
+
+/*
+ * POST /api/businesses/{id}/finance/margin-calculation
+ *
+ * Body:
+ * {
+ *   "revenue_minor_units": 100000,
+ *   "profit_minor_units": -15000
+ * }
+ */
+static void handle_finance_margin_calculation(
+    const ApiRequest *request,
+    ApiResponse *response
+) {
+    int64_t revenue = 0;
+    int64_t profit = 0;
+
+    if (!json_get_int64(
+            request->body,
+            "revenue_minor_units",
+            &revenue
+        ) ||
+        !json_get_signed_int64(
+            request->body,
+            "profit_minor_units",
+            &profit
+        )) {
+        api_error(response, 400, "Invalid margin calculation parameters");
+        return;
+    }
+
+    double margin = finance_calc_margin(revenue, profit);
+
+    char body[256];
+
+    snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"profit_margin_percent\":%.2f}",
+        margin
+    );
+
+    api_set_response(response, 200, body);
+}
+
+
+/*
+ * POST /api/businesses/{id}/finance/break-even
+ *
+ * Body:
+ * {
+ *   "selling_price_minor_units": 15000,
+ *   "cost_price_minor_units": 10000,
+ *   "fixed_costs_minor_units": 500000
+ * }
+ */
+static void handle_finance_break_even(
+    const ApiRequest *request,
+    ApiResponse *response
+) {
+    int64_t selling_price = 0;
+    int64_t cost_price = 0;
+    int64_t fixed_costs = 0;
+
+    if (!json_get_int64(
+            request->body,
+            "selling_price_minor_units",
+            &selling_price
+        ) ||
+        !json_get_int64(
+            request->body,
+            "cost_price_minor_units",
+            &cost_price
+        ) ||
+        !json_get_int64(
+            request->body,
+            "fixed_costs_minor_units",
+            &fixed_costs
+        )) {
+        api_error(response, 400, "Invalid break-even parameters");
+        return;
+    }
+
+    int units_required = 0;
+
+    MMStatus status = finance_break_even_units(
+        selling_price,
+        cost_price,
+        fixed_costs,
+        &units_required
+    );
+
+    if (status == MM_INVALID_INPUT) {
+        api_error(response, 400, "Invalid break-even parameters");
+        return;
+    }
+
+    if (status != MM_SUCCESS) {
+        api_error(response, 500, "Could not calculate break-even point");
+        return;
+    }
+
+    char body[256];
+
+    snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"units_required\":%d}",
+        units_required
+    );
+
+    api_set_response(response, 200, body);
+}
+
+
 /* =========================================================
    BUSINESS ROUTE DISPATCHER
    ========================================================= */
@@ -2086,6 +2871,165 @@ if (strcmp(position, "/stock-movements") == 0) {
     return;
 }
 
+/* =========================================================
+   FINANCE ROUTES
+   ========================================================= */
+
+if (strcmp(position, "/finance/summary") == 0) {
+    if (strcmp(request->method, "GET") == 0) {
+        handle_finance_summary(
+            db,
+            response,
+            &user,
+            business_id
+        );
+    } else {
+        api_error(response, 405, "Method not allowed");
+    }
+    return;
+}
+
+if (strcmp(position, "/finance/inventory-value") == 0) {
+    if (strcmp(request->method, "GET") == 0) {
+        handle_finance_inventory_value(
+            db,
+            response,
+            &user,
+            business_id
+        );
+    } else {
+        api_error(response, 405, "Method not allowed");
+    }
+    return;
+}
+
+if (strcmp(position, "/finance/product-calculation") == 0) {
+    if (strcmp(request->method, "POST") == 0) {
+        handle_finance_product_calculation(
+            request,
+            response
+        );
+    } else {
+        api_error(response, 405, "Method not allowed");
+    }
+    return;
+}
+
+if (strcmp(position, "/finance/margin-calculation") == 0) {
+    if (strcmp(request->method, "POST") == 0) {
+        handle_finance_margin_calculation(
+            request,
+            response
+        );
+    } else {
+        api_error(response, 405, "Method not allowed");
+    }
+    return;
+}
+
+if (strcmp(position, "/finance/break-even") == 0) {
+    if (strcmp(request->method, "POST") == 0) {
+        handle_finance_break_even(
+            request,
+            response
+        );
+    } else {
+        api_error(response, 405, "Method not allowed");
+    }
+    return;
+}
+
+
+/* POST /api/businesses/{business_id}/events/inflation */
+if (strcmp(position, "/events/inflation") == 0) {
+    if (strcmp(request->method, "POST") != 0) {
+        api_error(response, 405, "Method not allowed");
+        return;
+    }
+
+    handle_event_inflation(
+        db,
+        request,
+        response,
+        &user,
+        business_id
+    );
+
+    return;
+}
+
+/* POST /api/businesses/{business_id}/events/supply-disruption */
+if (strcmp(position, "/events/supply-disruption") == 0) {
+    if (strcmp(request->method, "POST") != 0) {
+        api_error(response, 405, "Method not allowed");
+        return;
+    }
+
+    handle_event_supply_disruption(
+        db,
+        request,
+        response,
+        &user,
+        business_id
+    );
+
+    return;
+}
+
+    /* GET /api/businesses/{business_id}/events */
+    if (strcmp(position, "/events") == 0) {
+        if (strcmp(request->method, "GET") != 0) {
+            api_error(response, 405, "Method not allowed");
+            return;
+        }
+
+        handle_event_history(
+            db,
+            response,
+            &user,
+            business_id
+        );
+
+        return;
+    }
+
+    /* GET /api/businesses/{business_id}/events/{event_id}/items */
+    const char *event_prefix = "/events/";
+    size_t event_prefix_length = strlen(event_prefix);
+
+    if (strncmp(position, event_prefix, event_prefix_length) == 0) {
+        if (strcmp(request->method, "GET") != 0) {
+            api_error(response, 405, "Method not allowed");
+            return;
+        }
+
+        const char *after_event_id = NULL;
+        int event_id = 0;
+
+        if (!api_parse_path_id(
+                position + event_prefix_length,
+                &after_event_id,
+                &event_id
+            )) {
+            api_error(response, 400, "Invalid event ID");
+            return;
+        }
+
+        if (strcmp(after_event_id, "/items") != 0) {
+            api_error(response, 404, "Event route not found");
+            return;
+        }
+
+        handle_event_items(
+            db,
+            response,
+            &user,
+            business_id,
+            event_id
+        );
+
+        return;
+    }
 
 
     /* The next route segment must be /products. */

@@ -13,6 +13,7 @@ endif
 
 TARGET = marketmind.exe
 SERVER_TARGET = marketmind_server.exe
+TUI_TARGET = marketmind_tui.exe
 
 COMMON_SOURCES = \
     src/database.c \
@@ -30,13 +31,28 @@ SERVER_SOURCES = \
     src/api.c \
     $(COMMON_SOURCES)
 
-all: $(TARGET) $(SERVER_TARGET)
+TUI_SOURCES = \
+    terminal/tui_main.c \
+    $(COMMON_SOURCES)
+
+all: $(TARGET) $(SERVER_TARGET)  $(TUI_TARGET)
 
 $(TARGET): $(TERMINAL_SOURCES)
 	$(CC) $(CFLAGS) $(TERMINAL_SOURCES) -o $(TARGET) $(LDLIBS)
 
 $(SERVER_TARGET): $(SERVER_SOURCES)
 	$(CC) $(CFLAGS) $(SERVER_SOURCES) -o $(SERVER_TARGET) $(LDLIBS)
+
+$(TUI_TARGET): $(TUI_SOURCES)
+	$(CC) $(CFLAGS) $(TUI_SOURCES) -o $(TUI_TARGET) $(LDLIBS)
+
+run-tui: $(TUI_TARGET)
+	./$(TUI_TARGET)
+
+finance: tests/finance_event_history_test.c \
+	src/database.c src/auth.c src/business.c \
+	src/inventory.c src/finance.c
+	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@ $(LDFLAGS) -lsqlite3 -lsodium -lm
 
 run: $(TARGET)
 	./$(TARGET)
@@ -45,6 +61,6 @@ server: $(SERVER_TARGET)
 	./$(SERVER_TARGET)
 
 clean:
-	rm -f $(TARGET) $(SERVER_TARGET) *.o src/*.o
+	rm -f $(TARGET) $(SERVER_TARGET) $(TUI_TARGET) *.o src/*.o
 
-.PHONY: all run server clean
+.PHONY: all run server run-tui clean

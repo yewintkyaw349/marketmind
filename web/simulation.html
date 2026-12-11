@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Economic Simulation | MarketMind</title>
+
+    <link rel="stylesheet" href="/css/style.css">
+
+    <script type="module" src="/js/auth.js"></script>
+    <script type="module" src="/js/simulation.js"></script>
+</head>
+
+<body>
+    <header class="topbar">
+        <a class="brand" href="/dashboard.html">
+            Market<span>Mind</span>
+        </a>
+
+        <nav class="simulation-nav">
+            <a href="/dashboard.html">Dashboard</a>
+            <a href="/businesses.html">Businesses</a>
+            <a href="/inventory.html">Inventory</a>
+
+            <button id="logoutButton" class="secondary-button" type="button">
+                Log out
+            </button>
+        </nav>
+    </header>
+
+    <main class="inventory-container simulation-container">
+
+        <p class="eyebrow">BUSINESS MANAGEMENT / ECONOMIC SIMULATION</p>
+
+        <h1>Economic Simulation</h1>
+
+        <p class="muted">
+            Explore how inflation and supply disruptions affect your business.
+            Every applied event is recorded in your economic event history.
+        </p>
+
+        <!-- Business selection -->
+
+        <section class="inventory-panel">
+            <h2>Selected Business</h2>
+
+            <p class="muted">
+                Simulations affect only the selected business.
+            </p>
+
+            <select id="businessSelect">
+                <option value="">Loading businesses...</option>
+            </select>
+
+            <p id="businessInformation" class="muted"></p>
+        </section>
+
+        <!-- Current products -->
+
+        <section class="inventory-panel">
+            <div class="simulation-section-heading">
+                <div>
+                    <h2>Current Products</h2>
+                    <p class="muted">
+                        Product information before or after your simulations.
+                    </p>
+                </div>
+
+                <button
+                    id="refreshButton"
+                    class="secondary-button"
+                    type="button"
+                >
+                    Refresh
+                </button>
+            </div>
+
+            <div id="productOverview" class="simulation-product-overview">
+                Loading products...
+            </div>
+        </section>
+
+        <!-- Inflation -->
+
+        <section class="inventory-panel">
+            <p class="eyebrow">ECONOMIC EVENT 01</p>
+
+            <h2>Inflation</h2>
+
+            <p class="muted">
+                Increase the cost prices of products to simulate rising
+                supplier prices. Optionally pass the increase through
+                to selling prices.
+            </p>
+
+            <form id="inflationForm" class="simulation-form">
+
+                <div>
+                    <label for="inflationRate">
+                        Inflation Rate (%)
+                    </label>
+
+                    <input
+                        id="inflationRate"
+                        type="number"
+                        min="0.01"
+                        max="100"
+                        step="0.01"
+                        placeholder="e.g. 5.5"
+                        required
+                    >
+                </div>
+
+                <label class="simulation-checkbox">
+                    <input
+                        id="passToPrice"
+                        type="checkbox"
+                    >
+
+                    <span>
+                        Pass inflation through to selling prices
+                    </span>
+                </label>
+
+                <p class="simulation-help">
+                    When enabled, selling prices increase alongside cost prices.
+                    When disabled, selling prices remain unchanged.
+                </p>
+
+                <button
+                    id="applyInflationButton"
+                    class="primary-button"
+                    type="submit"
+                >
+                    Apply Inflation
+                </button>
+            </form>
+        </section>
+
+        <!-- Supply disruption -->
+
+        <section class="inventory-panel">
+            <p class="eyebrow">ECONOMIC EVENT 02</p>
+
+            <h2>Supply Disruption</h2>
+
+            <p class="muted">
+                Simulate a shortage by removing a percentage of available
+                stock from one product or all products.
+            </p>
+
+            <form id="supplyForm" class="simulation-form">
+
+                <div>
+                    <label for="supplyProduct">
+                        Affected Products
+                    </label>
+
+                    <select id="supplyProduct">
+                        <option value="0">All Products</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="supplyRate">
+                        Stock Loss (%)
+                    </label>
+
+                    <input
+                        id="supplyRate"
+                        type="number"
+                        min="0.01"
+                        max="100"
+                        step="0.01"
+                        placeholder="e.g. 20"
+                        required
+                    >
+                </div>
+
+                <p class="simulation-help">
+                    The selected percentage of each affected product's
+                    current stock will be removed.
+                </p>
+
+                <button
+                    id="applySupplyButton"
+                    class="danger-button"
+                    type="submit"
+                >
+                    Apply Supply Disruption
+                </button>
+            </form>
+        </section>
+
+        <!-- Messages -->
+
+        <div
+            id="simulationMessage"
+            class="message"
+            role="status"
+            aria-live="polite"
+        ></div>
+
+        <!-- Event history -->
+
+        <section class="inventory-panel">
+            <div class="simulation-section-heading">
+                <div>
+                    <p class="eyebrow">RECORD OF ECONOMIC EVENTS</p>
+
+                    <h2>Event History</h2>
+
+                    <p class="muted">
+                        Select an event to inspect its affected products
+                        and the before-and-after values.
+                    </p>
+                </div>
+
+                <button
+                    id="refreshEventsButton"
+                    class="secondary-button"
+                    type="button"
+                >
+                    Refresh History
+                </button>
+            </div>
+
+            <div class="simulation-history-layout">
+
+                <div>
+                    <h3>Recorded Events</h3>
+
+                    <div
+                        id="eventList"
+                        class="simulation-event-list"
+                    >
+                        Loading events...
+                    </div>
+                </div>
+
+                <div>
+                    <h3>Event Details</h3>
+
+                    <div
+                        id="eventDetails"
+                        class="simulation-event-details"
+                    >
+                        Select an event to view its details.
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+    </main>
+</body>
+</html>
