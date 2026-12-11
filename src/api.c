@@ -1069,14 +1069,17 @@ static void handle_inventory_removals(
         return;
     }
 
-    /* Retrieve the latest 100 stock-removal records. */
+  
+    /* Retrieve the latest 100 removal records from the unified ledger. */
     const char *history_sql =
         "SELECT id, product_id, product_name, quantity, "
         "unit_cost_minor_units, value_minor_units, "
         "old_stock, new_stock, reason, note, created_at "
-        "FROM stock_removals "
+        "FROM stock_movements "
         "WHERE business_id = ?1 "
+        "AND movement_type = 'REMOVAL' "
         "ORDER BY id DESC LIMIT 100";
+
 
     if (sqlite3_prepare_v2(
             db, history_sql, -1, &stmt, NULL) != SQLITE_OK) {
@@ -1294,6 +1297,320 @@ static void handle_inventory_removals(
 
     api_set_response(response, 200, body);
 }
+
+
+/* GET /api/businesses/{business_id}/stock-movements */
+static void handle_stock_movements(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    sqlite3_stmt *stmt = NULL;
+
+    /* Verify that this business belongs to the authenticated user. */
+    const char *ownership_sql =
+        "SELECT 1 FROM businesses "
+        "WHERE id = ?1 AND owner_user_id = ?2";
+
+    if (sqlite3_prepare_v2(
+            db, ownership_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        api_error(response, 500, "Could not verify business ownership");
+        return;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+    sqlite3_bind_int(stmt, 2, user->id);
+
+    int step_result = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    stmt = NULL;
+
+    if (step_result == SQLITE_DONE) {
+        api_error(response, 404, "Business not found");
+        return;
+    }
+
+    if (step_result != SQLITE_ROW) {
+        api_error(response, 500, "Could not verify business ownership");
+        return;
+    }
+
+    /* Retrieve the latest 100 movements from the unified ledger. */
+    const char *history_sql =
+        "SELECT id, product_id, product_name, movement_type, direction, "
+        "quantity, unit_cost_minor_units, value_minor_units, "
+        "old_stock, new_stock, reason, note, created_at "
+        "FROM stock_movements "
+        "WHERE business_id = ?1 "
+        "ORDER BY id DESC LIMIT 100";
+
+    if (sqlite3_prepare_v2(
+            db, history_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        api_error(response, 500, "Could not retrieve stock movements");
+        return;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+
+    char body[API_BODY_SIZE];
+    size_t used = 0;
+
+    int written = snprintf(
+        body, sizeof(body),
+        "{\"success\":true,\"movements\":["
+    );
+
+    if (written <= 0 || (size_t)written >= sizeof(body)) {
+        sqlite3_finalize(stmt);
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    used = (size_t)written;
+    size_t count = 0;
+
+    while ((step_result = sqlite3_step(stmt)) == SQLITE_ROW) {
+        if (count > 0) {
+            if (used + 1 >= sizeof(body)) {
+                sqlite3_finalize(stmt);
+                api_error(response, 500, "Response too large");
+                return;
+            }
+
+            body[used++] = ',';
+            body[used] = '\0';
+        }
+
+        /* Record ID and nullable product ID. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "{\"id\":%d,\"product_id\":",
+            sqlite3_column_int(stmt, 0)
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        if (sqlite3_column_type(stmt, 1) == SQLITE_NULL) {
+            written = snprintf(
+                body + used, sizeof(body) - used, "null"
+            );
+        } else {
+            written = snprintf(
+                body + used, sizeof(body) - used,
+                "%d", sqlite3_column_int(stmt, 1)
+            );
+        }
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        /* Product name. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            ",\"product_name\":\""
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        const char *product_name =
+            (const char *)sqlite3_column_text(stmt, 2);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, product_name)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        body[used] = '\0';
+
+        /* Movement type. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "\",\"movement_type\":\""
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        const char *movement_type =
+            (const char *)sqlite3_column_text(stmt, 3);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, movement_type)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        body[used] = '\0';
+
+        /* Movement direction. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "\",\"direction\":\""
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        const char *direction =
+            (const char *)sqlite3_column_text(stmt, 4);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, direction)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        body[used] = '\0';
+
+        /* Numeric fields. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "\",\"quantity\":%d,"
+            "\"unit_cost_minor_units\":%lld,"
+            "\"value_minor_units\":%lld,"
+            "\"old_stock\":%d,"
+            "\"new_stock\":%d,"
+            "\"reason\":\"",
+            sqlite3_column_int(stmt, 5),
+            (long long)sqlite3_column_int64(stmt, 6),
+            (long long)sqlite3_column_int64(stmt, 7),
+            sqlite3_column_int(stmt, 8),
+            sqlite3_column_int(stmt, 9)
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        /* Reason. */
+        const char *reason =
+            (const char *)sqlite3_column_text(stmt, 10);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, reason)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        body[used] = '\0';
+
+        /* Note. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "\",\"note\":\""
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        const char *note =
+            (const char *)sqlite3_column_text(stmt, 11);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, note)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        body[used] = '\0';
+
+        /* Timestamp and end of record. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "\",\"created_at\":\""
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        const char *created_at =
+            (const char *)sqlite3_column_text(stmt, 12);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, created_at)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+
+        written = snprintf(
+            body + used, sizeof(body) - used, "\"}"
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+
+        used += (size_t)written;
+        count++;
+    }
+
+    sqlite3_finalize(stmt);
+
+    if (step_result != SQLITE_DONE) {
+        api_error(response, 500, "Could not retrieve stock movements");
+        return;
+    }
+
+    written = snprintf(
+        body + used, sizeof(body) - used, "]}"
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= sizeof(body) - used) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    api_set_response(response, 200, body);
+}
+
 
 
 /* GET /api/businesses/{business_id}/products */
@@ -1745,10 +2062,30 @@ static void handle_business_routes(
             response,
             &user,
             business_id
-        );
+        )
+        ;
+        
 
         return;
     }
+    
+/* GET /api/businesses/{business_id}/stock-movements */
+if (strcmp(position, "/stock-movements") == 0) {
+    if (strcmp(request->method, "GET") != 0) {
+        api_error(response, 405, "Method not allowed");
+        return;
+    }
+
+    handle_stock_movements(
+        db,
+        response,
+        &user,
+        business_id
+    );
+
+    return;
+}
+
 
 
     /* The next route segment must be /products. */

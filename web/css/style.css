@@ -595,12 +595,22 @@ input:focus {
 /* ================================================
    STOCK REMOVAL AND HISTORY
 ================================================ */
+.history-movement {
+    font-weight: 700;
+    white-space: nowrap;
+}
 
-.history-filters {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    margin: 22px 0;
+.stock-history-table td.history-movement-in {
+    color: #75dfa5 !important;
+}
+
+.stock-history-table td.history-movement-out {
+    color: #ffaaaa !important;
+}
+
+.history-balance {
+    white-space: nowrap;
+    font-weight: 600;
 }
 
 .history-filters select {

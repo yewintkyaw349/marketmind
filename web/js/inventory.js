@@ -46,6 +46,7 @@ const inventoryValue = document.getElementById("inventoryValue");
 // Stock history elements
 const stockHistoryList = document.getElementById("stockHistoryList");
 const historyProductFilter = document.getElementById("historyProductFilter");
+const historyTypeFilter = document.getElementById("historyTypeFilter");
 const historyReasonFilter = document.getElementById("historyReasonFilter");
 
 // Remove stock dialog elements
@@ -66,7 +67,7 @@ let businesses = [];
 let currentBusiness = null;
 let products = [];
 
-let stockRemovals = [];
+let stockMovements = [];
 let selectedRemovalProductId = null;
 
 // --------------------------------------------------
@@ -949,6 +950,7 @@ async function deleteProduct(product, button) {
     }
 }
 
+
 // --------------------------------------------------
 // STOCK MOVEMENT HISTORY
 // --------------------------------------------------
@@ -959,7 +961,7 @@ async function loadStockHistory() {
     stockHistoryList.textContent = "Loading stock history...";
 
     const endpoint =
-        `/api/businesses/${currentBusiness.id}/removals`;
+        `/api/businesses/${currentBusiness.id}/stock-movements`;
 
     try {
         const response = await apiRequest(endpoint);
@@ -972,10 +974,11 @@ async function loadStockHistory() {
             );
         }
 
-        stockRemovals = response.data.removals || [];
+        stockMovements = response.data.movements || [];
 
         updateHistoryProductFilter();
         renderStockHistory();
+
     } catch (error) {
         stockHistoryList.textContent = error.message;
     }
@@ -995,7 +998,6 @@ function updateHistoryProductFilter() {
     );
 
     allOption.value = "all";
-
     historyProductFilter.appendChild(allOption);
 
     products.forEach(product => {
@@ -1006,7 +1008,6 @@ function updateHistoryProductFilter() {
         );
 
         option.value = String(product.id);
-
         historyProductFilter.appendChild(option);
     });
 
@@ -1018,30 +1019,63 @@ function updateHistoryProductFilter() {
         stillExists ? previousValue : "all";
 }
 
-// Render history
+// Convert movement types into readable labels
+
+function getMovementLabel(type) {
+    const labels = {
+        INITIAL: "Initial Stock",
+        RESTOCK: "Restock",
+        REMOVAL: "Removal",
+        SALE: "Sale",
+        RETURN: "Return",
+        ADJUSTMENT: "Adjustment"
+    };
+
+    return labels[type] || type || "Unknown";
+}
+
+// Convert removal reasons into readable labels
+
+function getReasonLabel(reason) {
+    const labels = {
+        DAMAGED: "Damaged",
+        EXPIRED: "Expired",
+        LOST: "Lost",
+        OTHER: "Other"
+    };
+
+    return labels[reason] || reason || "—";
+}
+
+// Render movement history
 
 function renderStockHistory() {
     const productFilter = historyProductFilter.value;
+    const typeFilter = historyTypeFilter.value;
     const reasonFilter = historyReasonFilter.value;
 
-    const filteredRecords = stockRemovals.filter(record => {
+    const filteredRecords = stockMovements.filter(record => {
         const matchesProduct =
             productFilter === "all" ||
             String(record.product_id) === productFilter;
+
+        const matchesType =
+            typeFilter === "all" ||
+            record.movement_type === typeFilter;
 
         const matchesReason =
             reasonFilter === "all" ||
             record.reason === reasonFilter;
 
-        return matchesProduct && matchesReason;
+        return matchesProduct && matchesType && matchesReason;
     });
 
     stockHistoryList.replaceChildren();
 
     if (filteredRecords.length === 0) {
         stockHistoryList.textContent =
-            stockRemovals.length === 0
-                ? "No stock removals have been recorded yet."
+            stockMovements.length === 0
+                ? "No stock movements have been recorded yet."
                 : "No history records match your filters.";
 
         return;
@@ -1056,10 +1090,12 @@ function renderStockHistory() {
     [
         "Date",
         "Product",
-        "Movement",
-        "Reason",
+        "Movement Type",
+        "Quantity",
+        "Stock Balance",
         "Unit Cost",
         "Total Value",
+        "Reason",
         "Note"
     ].forEach(label => {
         headerRow.appendChild(
@@ -1074,49 +1110,71 @@ function renderStockHistory() {
     filteredRecords.forEach(record => {
         const row = document.createElement("tr");
 
+        // Date
         const date = createElement(
             "td",
             "",
             record.created_at || "—"
         );
 
+        // Product
         const productName = createElement(
             "td",
             "",
             record.product_name || "Unknown Product"
         );
 
-        const movement = createElement(
-            "td",
-            "history-movement",
-            `-${record.quantity} units`
-        );
-
-        const reasonLabels = {
-            DAMAGED: "Damaged",
-            EXPIRED: "Expired",
-            LOST: "Lost",
-            OTHER: "Other"
-        };
-
-        const reason = createElement(
+        // Movement type
+        const movementType = createElement(
             "td",
             "",
-            reasonLabels[record.reason] || record.reason
+            getMovementLabel(record.movement_type)
         );
 
+        // Quantity and direction
+        const isIncoming = record.direction === "IN";
+
+        const quantityText = isIncoming
+            ? `+${record.quantity} units`
+            : `−${record.quantity} units`;
+
+        const quantity = createElement(
+            "td",
+            isIncoming
+                ? "history-movement history-movement-in"
+                : "history-movement history-movement-out",
+            quantityText
+        );
+
+        // Stock before and after movement
+        const balance = createElement(
+            "td",
+            "history-balance",
+            `${record.old_stock} → ${record.new_stock}`
+        );
+
+        // Unit cost
         const unitCost = createElement(
             "td",
             "",
             formatMoney(record.unit_cost_minor_units)
         );
 
+        // Total movement value
         const totalValue = createElement(
             "td",
             "",
             formatMoney(record.value_minor_units)
         );
 
+        // Reason
+        const reason = createElement(
+            "td",
+            "",
+            getReasonLabel(record.reason)
+        );
+
+        // Optional note
         const note = createElement(
             "td",
             "",
@@ -1126,10 +1184,12 @@ function renderStockHistory() {
         row.append(
             date,
             productName,
-            movement,
-            reason,
+            movementType,
+            quantity,
+            balance,
             unitCost,
             totalValue,
+            reason,
             note
         );
 
@@ -1144,7 +1204,6 @@ function renderStockHistory() {
     );
 
     wrapper.appendChild(table);
-
     stockHistoryList.appendChild(wrapper);
 }
 
@@ -1155,10 +1214,16 @@ historyProductFilter.addEventListener(
     renderStockHistory
 );
 
+historyTypeFilter.addEventListener(
+    "change",
+    renderStockHistory
+);
+
 historyReasonFilter.addEventListener(
     "change",
     renderStockHistory
 );
+
 
 // --------------------------------------------------
 // BUSINESS SWITCHING

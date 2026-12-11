@@ -30,6 +30,58 @@ static int valid_product_name(const char *name)
 
     return 0;
 }
+/* Insert one inventory movement into the unified ledger. */
+static MMStatus insert_stock_movement(
+    sqlite3 *db,
+    int business_id,
+    int product_id,
+    const char *product_name,
+    const char *movement_type,
+    const char *direction,
+    int quantity,
+    int64_t unit_cost_minor_units,
+    int64_t value_minor_units,
+    int old_stock,
+    int new_stock,
+    const char *reason,
+    const char *note
+)
+{
+    const char *sql =
+        "INSERT INTO stock_movements ("
+        "business_id, product_id, product_name, "
+        "movement_type, direction, quantity, "
+        "unit_cost_minor_units, value_minor_units, "
+        "old_stock, new_stock, reason, note"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+    sqlite3_bind_int(stmt, 2, product_id);
+    sqlite3_bind_text(stmt, 3, product_name, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 4, movement_type, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 5, direction, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 6, quantity);
+    sqlite3_bind_int64(stmt, 7, unit_cost_minor_units);
+    sqlite3_bind_int64(stmt, 8, value_minor_units);
+    sqlite3_bind_int(stmt, 9, old_stock);
+    sqlite3_bind_int(stmt, 10, new_stock);
+    sqlite3_bind_text(stmt, 11, reason != NULL ? reason : "", -1,
+                      SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 12, note != NULL ? note : "", -1,
+                      SQLITE_TRANSIENT);
+
+    int result = sqlite3_step(stmt);
+
+    sqlite3_finalize(stmt);
+
+    return result == SQLITE_DONE ? MM_SUCCESS : MM_DATABASE_ERROR;
+}
 
 /* Add a product to a business owned by the user. */
 MMStatus inventory_add_product(
@@ -53,10 +105,20 @@ MMStatus inventory_add_product(
         return MM_INVALID_INPUT;
     }
 
-    /*
-     * INSERT ... SELECT ensures that the business
-     * belongs to the requesting user.
-     */
+    /* Protect the inventory value calculation from overflow. */
+    if (stock_quantity > 0 &&
+        cost_price_minor_units > INT64_MAX / stock_quantity) {
+        return MM_INVALID_INPUT;
+    }
+
+    if (sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL)
+        != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    MMStatus status = MM_DATABASE_ERROR;
+    sqlite3_stmt *stmt = NULL;
+
     const char *sql =
         "INSERT INTO products "
         "(business_id, name, cost_price_minor_units, "
@@ -65,10 +127,8 @@ MMStatus inventory_add_product(
         "FROM businesses "
         "WHERE id = ? AND owner_user_id = ?;";
 
-    sqlite3_stmt *stmt = NULL;
-
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
-        return MM_DATABASE_ERROR;
+        goto rollback;
     }
 
     sqlite3_bind_text(stmt, 1, name, -1, SQLITE_TRANSIENT);
@@ -79,37 +139,73 @@ MMStatus inventory_add_product(
     sqlite3_bind_int(stmt, 6, owner_user_id);
 
     int result = sqlite3_step(stmt);
-
     int changes = sqlite3_changes(db);
-
-    if (result == SQLITE_DONE && changes == 1) {
-        new_product->id = (int)sqlite3_last_insert_rowid(db);
-        new_product->business_id = business_id;
-
-        snprintf(new_product->name, sizeof(new_product->name), "%s", name);
-
-        new_product->cost_price_minor_units = cost_price_minor_units;
-        new_product->selling_price_minor_units = selling_price_minor_units;
-        new_product->stock_quantity = stock_quantity;
-    }
+    int product_id = (int)sqlite3_last_insert_rowid(db);
 
     sqlite3_finalize(stmt);
+    stmt = NULL;
 
     if (result != SQLITE_DONE) {
-        if (result == SQLITE_CONSTRAINT) {
-            return MM_INVALID_INPUT;
+        status = MM_DATABASE_ERROR;
+        goto rollback;
+    }
+
+    if (changes != 1) {
+        status = MM_NOT_FOUND;
+        goto rollback;
+    }
+
+    /*
+     * Record the starting inventory.
+     * Zero starting stock does not create a movement.
+     */
+    if (stock_quantity > 0) {
+        int64_t value =
+            cost_price_minor_units * (int64_t)stock_quantity;
+
+        status = insert_stock_movement(
+            db,
+            business_id,
+            product_id,
+            name,
+            "INITIAL",
+            "IN",
+            stock_quantity,
+            cost_price_minor_units,
+            value,
+            0,
+            stock_quantity,
+            "",
+            "Initial product stock"
+        );
+
+        if (status != MM_SUCCESS) {
+            goto rollback;
         }
-
-        return MM_DATABASE_ERROR;
     }
 
-    if (changes == 0) {
-        return MM_NOT_FOUND;
+    if (sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL) != SQLITE_OK) {
+        status = MM_DATABASE_ERROR;
+        goto rollback;
     }
+
+    new_product->id = product_id;
+    new_product->business_id = business_id;
+    snprintf(new_product->name, sizeof(new_product->name), "%s", name);
+    new_product->cost_price_minor_units = cost_price_minor_units;
+    new_product->selling_price_minor_units = selling_price_minor_units;
+    new_product->stock_quantity = stock_quantity;
 
     return MM_SUCCESS;
-}
 
+rollback:
+    if (stmt != NULL) {
+        sqlite3_finalize(stmt);
+    }
+
+    sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+    return status;
+}
 /* Retrieve a product belonging to a business owned by the user. */
 MMStatus inventory_get_product(
     sqlite3 *db,
@@ -312,45 +408,142 @@ MMStatus inventory_restock_product(
     int product_id,
     int quantity)
 {
-    if (db == NULL || owner_user_id <= 0 ||
-        business_id <= 0 || product_id <= 0 ||
+    if (db == NULL ||
+        owner_user_id <= 0 ||
+        business_id <= 0 ||
+        product_id <= 0 ||
         quantity <= 0) {
         return MM_INVALID_INPUT;
     }
 
-    const char *sql =
-        "UPDATE products "
-        "SET stock_quantity = stock_quantity + ? "
-        "WHERE id = ? AND business_id = ? "
-        "AND stock_quantity <= ? "
-        "AND EXISTS ("
-        "SELECT 1 FROM businesses "
-        "WHERE id = ? AND owner_user_id = ?"
-        ");";
-
-    sqlite3_stmt *stmt = NULL;
-
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+    if (sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL)
+        != SQLITE_OK) {
         return MM_DATABASE_ERROR;
     }
 
-    sqlite3_bind_int(stmt, 1, quantity);
-    sqlite3_bind_int(stmt, 2, product_id);
-    sqlite3_bind_int(stmt, 3, business_id);
-    sqlite3_bind_int(stmt, 4, INT_MAX - quantity);
-    sqlite3_bind_int(stmt, 5, business_id);
-    sqlite3_bind_int(stmt, 6, owner_user_id);
+    MMStatus status = MM_DATABASE_ERROR;
+    sqlite3_stmt *stmt = NULL;
+
+    char product_name[MAX_NAME_LENGTH];
+    int64_t unit_cost = 0;
+    int old_stock = 0;
+
+    /* Retrieve the product and verify business ownership. */
+    const char *select_sql =
+        "SELECT p.name, p.cost_price_minor_units, p.stock_quantity "
+        "FROM products p "
+        "JOIN businesses b ON b.id = p.business_id "
+        "WHERE p.id = ? AND p.business_id = ? "
+        "AND b.owner_user_id = ?;";
+
+    if (sqlite3_prepare_v2(db, select_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        goto rollback;
+    }
+
+    sqlite3_bind_int(stmt, 1, product_id);
+    sqlite3_bind_int(stmt, 2, business_id);
+    sqlite3_bind_int(stmt, 3, owner_user_id);
 
     int result = sqlite3_step(stmt);
+
+    if (result == SQLITE_DONE) {
+        sqlite3_finalize(stmt);
+        stmt = NULL;
+        status = MM_NOT_FOUND;
+        goto rollback;
+    }
+
+    if (result != SQLITE_ROW) {
+        goto rollback;
+    }
+
+    snprintf(
+        product_name,
+        sizeof(product_name),
+        "%s",
+        (const char *)sqlite3_column_text(stmt, 0)
+    );
+
+    unit_cost = sqlite3_column_int64(stmt, 1);
+    old_stock = sqlite3_column_int(stmt, 2);
+
+    sqlite3_finalize(stmt);
+    stmt = NULL;
+
+    /* Prevent stock quantity overflow. */
+    if (old_stock > INT_MAX - quantity) {
+        status = MM_INVALID_INPUT;
+        goto rollback;
+    }
+
+    /* Prevent inventory value overflow. */
+    if (unit_cost > INT64_MAX / quantity) {
+        status = MM_INVALID_INPUT;
+        goto rollback;
+    }
+
+    int new_stock = old_stock + quantity;
+    int64_t movement_value = unit_cost * (int64_t)quantity;
+
+    /* Update the product's stock. */
+    const char *update_sql =
+        "UPDATE products "
+        "SET stock_quantity = ? "
+        "WHERE id = ? AND business_id = ?;";
+
+    if (sqlite3_prepare_v2(db, update_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        goto rollback;
+    }
+
+    sqlite3_bind_int(stmt, 1, new_stock);
+    sqlite3_bind_int(stmt, 2, product_id);
+    sqlite3_bind_int(stmt, 3, business_id);
+
+    result = sqlite3_step(stmt);
     int changes = sqlite3_changes(db);
 
     sqlite3_finalize(stmt);
+    stmt = NULL;
 
-    if (result != SQLITE_DONE) {
-        return MM_DATABASE_ERROR;
+    if (result != SQLITE_DONE || changes != 1) {
+        goto rollback;
     }
 
-    return changes == 1 ? MM_SUCCESS : MM_NOT_FOUND;
+    /* Record the incoming inventory movement. */
+    status = insert_stock_movement(
+        db,
+        business_id,
+        product_id,
+        product_name,
+        "RESTOCK",
+        "IN",
+        quantity,
+        unit_cost,
+        movement_value,
+        old_stock,
+        new_stock,
+        "",
+        "Product restocked"
+    );
+
+    if (status != MM_SUCCESS) {
+        goto rollback;
+    }
+
+    if (sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL) != SQLITE_OK) {
+        status = MM_DATABASE_ERROR;
+        goto rollback;
+    }
+
+    return MM_SUCCESS;
+
+rollback:
+    if (stmt != NULL) {
+        sqlite3_finalize(stmt);
+    }
+
+    sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+    return status;
 }
 
 
@@ -460,47 +653,39 @@ MMStatus inventory_remove_stock(
     sqlite3_bind_int(stmt, 2, product_id);
     sqlite3_bind_int(stmt, 3, business_id);
 
-    if (sqlite3_step(stmt) != SQLITE_DONE ||
-        sqlite3_changes(db) != 1) {
-        goto rollback;
-    }
+    result = sqlite3_step(stmt);
+    int changes = sqlite3_changes(db);
 
     sqlite3_finalize(stmt);
     stmt = NULL;
 
-    const char *insert_sql =
-        "INSERT INTO stock_removals ("
-        "business_id, product_id, product_name, quantity, "
-        "unit_cost_minor_units, value_minor_units, "
-        "old_stock, new_stock, reason, note"
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
-
-    if (sqlite3_prepare_v2(
-            db, insert_sql, -1, &stmt, NULL) != SQLITE_OK) {
+    if (result != SQLITE_DONE || changes != 1) {
         goto rollback;
     }
 
-    sqlite3_bind_int(stmt, 1, business_id);
-    sqlite3_bind_int(stmt, 2, product_id);
-    sqlite3_bind_text(stmt, 3, product_name, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_int(stmt, 4, quantity);
-    sqlite3_bind_int64(stmt, 5, unit_cost);
-    sqlite3_bind_int64(stmt, 6, value);
-    sqlite3_bind_int(stmt, 7, old_stock);
-    sqlite3_bind_int(stmt, 8, new_stock);
-    sqlite3_bind_text(stmt, 9, reason, -1, SQLITE_TRANSIENT);
-    sqlite3_bind_text(stmt, 10, note, -1, SQLITE_TRANSIENT);
+    status = insert_stock_movement(
+        db,
+        business_id,
+        product_id,
+        product_name,
+        "REMOVAL",
+        "OUT",
+        quantity,
+        unit_cost,
+        value,
+        old_stock,
+        new_stock,
+        reason,
+        note
+    );
 
-    if (sqlite3_step(stmt) != SQLITE_DONE) {
+    if (status != MM_SUCCESS) {
         goto rollback;
     }
-
-    sqlite3_finalize(stmt);
-    stmt = NULL;
 
     if (sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL) != SQLITE_OK) {
-        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
-        return MM_DATABASE_ERROR;
+        status = MM_DATABASE_ERROR;
+        goto rollback;
     }
 
     return MM_SUCCESS;
@@ -513,6 +698,7 @@ rollback:
     sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
     return status;
 }
+
 
 
 MMStatus inventory_remove_product(

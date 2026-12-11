@@ -221,17 +221,28 @@
             <div class="inventory-list-header">
                 <div>
                     <h2>Stock Movement History</h2>
-                    <p class="muted">
-                        Review products removed from inventory, why they
-                        were removed, and their recorded value.
+                    <p>
+                        Review every inventory movement, including initial stock,
+                        restocks, removals, sales, returns, and adjustments.
                     </p>
                 </div>
             </div>
 
+            
             <div class="history-filters">
 
                 <select id="historyProductFilter">
                     <option value="all">All Products</option>
+                </select>
+
+                <select id="historyTypeFilter">
+                    <option value="all">All Movement Types</option>
+                    <option value="INITIAL">Initial Stock</option>
+                    <option value="RESTOCK">Restock</option>
+                    <option value="REMOVAL">Removal</option>
+                    <option value="SALE">Sale</option>
+                    <option value="RETURN">Return</option>
+                    <option value="ADJUSTMENT">Adjustment</option>
                 </select>
 
                 <select id="historyReasonFilter">
@@ -247,6 +258,7 @@
             <div id="stockHistoryList" class="stock-history-list">
                 Loading stock history...
             </div>
+
 
         </section>
 
