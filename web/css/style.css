@@ -274,3 +274,463 @@ input:focus {
     }
 }
   
+/* ================================================
+   INVENTORY MANAGEMENT
+================================================ */
+
+.inventory-container {
+    width: min(1200px, 92%);
+    margin: 55px auto;
+}
+
+.inventory-container > h1 {
+    margin-bottom: 12px;
+}
+
+.inventory-panel {
+    margin-top: 25px;
+    padding: 26px;
+    background: #121e32;
+    border: 1px solid #263651;
+    border-radius: 13px;
+}
+
+.inventory-panel h2 {
+    margin-top: 0;
+}
+
+.inventory-business-header,
+.inventory-list-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+}
+
+.inventory-business-header p,
+.inventory-list-header p {
+    margin-bottom: 12px;
+}
+
+.inventory-panel select,
+.inventory-filters select {
+    width: 100%;
+    padding: 12px;
+    color: #e8edf5;
+    background: #0b1425;
+    border: 1px solid #30415e;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.inventory-nav {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+}
+
+.inventory-statistics {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-top: 24px;
+}
+
+.inventory-stat-card {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    min-height: 135px;
+    padding: 22px;
+    background: #121e32;
+    border: 1px solid #263651;
+    border-radius: 12px;
+}
+
+.inventory-stat-card strong {
+    color: #f5f7fb;
+    font-size: 27px;
+    overflow-wrap: anywhere;
+}
+
+.inventory-stat-card > span:last-child {
+    color: #9aa9bd;
+    font-size: 12px;
+}
+
+.inventory-form {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px 18px;
+    margin-top: 20px;
+}
+
+.inventory-form > div {
+    min-width: 0;
+}
+
+.inventory-form label,
+.product-action-form label {
+    display: block;
+    margin: 8px 0;
+}
+
+.inventory-form input,
+.product-action-form input,
+.inventory-filters input {
+    width: 100%;
+    padding: 12px;
+    color: #f5f7fb;
+    background: #0b1425;
+    border: 1px solid #30415e;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.inventory-form button {
+    grid-column: 1 / -1;
+    justify-self: start;
+}
+
+.inventory-filters {
+    display: grid;
+    grid-template-columns: 1fr 220px;
+    gap: 12px;
+    margin: 22px 0;
+}
+
+.product-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.product-card {
+    min-width: 0;
+    padding: 20px;
+    background: #0e192b;
+    border: 1px solid #30415e;
+    border-radius: 11px;
+}
+
+.product-card.low-stock {
+    border-color: #a65a5a;
+}
+
+.product-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.product-card-header h3 {
+    margin: 0;
+    color: #f5f7fb;
+    overflow-wrap: anywhere;
+}
+
+.product-id {
+    margin: 7px 0;
+    color: #8495ad;
+    font-size: 12px;
+}
+
+.stock-badge {
+    flex-shrink: 0;
+    padding: 6px 9px;
+    border-radius: 5px;
+    font-size: 10px;
+    font-weight: 800;
+}
+
+.stock-badge.low {
+    color: #ffaaaa;
+    background: #472a35;
+}
+
+.stock-badge.healthy {
+    color: #8be0b0;
+    background: #193d35;
+}
+
+.product-information {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin: 18px 0;
+    padding: 14px 0;
+    border-top: 1px solid #263651;
+    border-bottom: 1px solid #263651;
+}
+
+.product-information-item {
+    color: #b9c7d9;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.product-action-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 10px;
+    margin: 16px 0;
+}
+
+.product-action-form h4 {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: #dce6f5;
+    font-size: 13px;
+}
+
+.product-action-form label {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: #9aa9bd;
+    font-size: 12px;
+}
+
+.product-action-form input {
+    min-width: 0;
+}
+
+.product-action-form button {
+    min-height: 43px;
+    margin: 0;
+    padding: 10px;
+    font-size: 12px;
+}
+
+.product-delete-area {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid #263651;
+}
+
+.danger-button {
+    min-height: 40px;
+    padding: 10px 14px;
+    color: #ffb3b3;
+    background: #492b36;
+    border: 1px solid #74404b;
+    border-radius: 8px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.danger-button:hover {
+    background: #603440;
+}
+
+.danger-button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.inventory-back-link {
+    display: inline-block;
+    margin: 28px 0;
+    font-weight: 600;
+}
+
+@media (max-width: 850px) {
+    .inventory-statistics {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .product-list {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 520px) {
+    .inventory-container {
+        margin-top: 35px;
+    }
+
+    .inventory-panel {
+        padding: 18px;
+    }
+
+    .inventory-form {
+        grid-template-columns: 1fr;
+    }
+
+    .inventory-form button {
+        grid-column: 1;
+        width: 100%;
+    }
+
+    .inventory-filters {
+        grid-template-columns: 1fr;
+    }
+
+    .inventory-stat-card {
+        padding: 15px;
+    }
+
+    .inventory-stat-card strong {
+        font-size: 22px;
+    }
+
+    .inventory-nav {
+        gap: 12px;
+    }
+
+    .inventory-nav > a {
+        font-size: 13px;
+    }
+
+    .inventory-list-header {
+        align-items: flex-start;
+    }
+}
+
+/* ================================================
+   STOCK REMOVAL AND HISTORY
+================================================ */
+
+.history-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 22px 0;
+}
+
+.history-filters select {
+    width: 100%;
+    padding: 12px;
+    color: #e8edf5;
+    background: #0b1425;
+    border: 1px solid #30415e;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.stock-history-list {
+    width: 100%;
+    color: #b9c7d9;
+}
+
+.stock-history-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+}
+
+.stock-history-table {
+    width: 100%;
+    min-width: 850px;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.stock-history-table th,
+.stock-history-table td {
+    padding: 14px 12px;
+    border-bottom: 1px solid #263651;
+    font-size: 13px;
+    vertical-align: top;
+}
+
+.stock-history-table th {
+    color: #9aa9bd;
+    font-weight: 700;
+    background: #0e192b;
+}
+
+.stock-history-table td {
+    color: #dce6f5;
+}
+
+.stock-history-table tbody tr:hover {
+    background: #17253b;
+}
+
+.history-movement {
+    color: #ffaaaa !important;
+    font-weight: 700;
+}
+
+/* Remove stock dialog */
+
+.inventory-dialog {
+    width: min(460px, 92%);
+    max-width: 460px;
+    padding: 28px;
+    color: #e8edf5;
+    background: #121e32;
+    border: 1px solid #30415e;
+    border-radius: 14px;
+}
+
+.inventory-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.72);
+}
+
+.inventory-dialog h2 {
+    margin-top: 0;
+    margin-bottom: 10px;
+}
+
+.dialog-field {
+    margin-top: 18px;
+}
+
+.dialog-field label {
+    display: block;
+    margin-bottom: 8px;
+    color: #b9c7d9;
+    font-size: 13px;
+}
+
+.dialog-field input,
+.dialog-field select,
+.dialog-field textarea {
+    width: 100%;
+    padding: 12px;
+    color: #f5f7fb;
+    background: #0b1425;
+    border: 1px solid #30415e;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.dialog-field textarea {
+    resize: vertical;
+}
+
+.dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+.dialog-actions button {
+    margin: 0;
+}
+
+.dialog-actions button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+@media (max-width: 520px) {
+    .history-filters {
+        grid-template-columns: 1fr;
+    }
+
+    .dialog-actions {
+        flex-direction: column-reverse;
+    }
+
+    .dialog-actions button {
+        width: 100%;
+    }
+}

@@ -59,6 +59,15 @@ MMStatus inventory_restock_product(
     int product_id,
     int quantity
 );
+MMStatus inventory_remove_stock(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    int product_id,
+    int quantity,
+    const char *reason,
+    const char *note
+);
 
 MMStatus inventory_remove_product(
     sqlite3 *db,
@@ -66,5 +75,7 @@ MMStatus inventory_remove_product(
     int business_id,
     int product_id
 );
+
+
 
 #endif

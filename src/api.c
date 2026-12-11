@@ -2,22 +2,20 @@
 #include "api.h"
 #include "auth.h"
 #include "common.h"
+#include "business.h"
 #include "inventory.h"
-#include <stdlib.h>
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-
-#include "business.h"
-
 #include <errno.h>
 #include <limits.h>
 #include <stdint.h>
 
-/* ---------------------------------------------------------
+/* =========================================================
    RESPONSE HELPERS
-   --------------------------------------------------------- */
+   ========================================================= */
 
 static void api_set_response(
     ApiResponse *response,
@@ -58,11 +56,11 @@ static void api_error(
     api_set_response(response, status, body);
 }
 
-/* ---------------------------------------------------------
-   JSON STRING READER
-   Reads a named string property from a flat JSON object.
-   --------------------------------------------------------- */
+/* =========================================================
+   JSON HELPERS
+   ========================================================= */
 
+/* Read a string property from a flat JSON object. */
 static int json_get_string(
     const char *json,
     const char *key,
@@ -155,16 +153,91 @@ static int json_get_string(
     return 1;
 }
 
-/* ---------------------------------------------------------
-   JSON OUTPUT ESCAPING
-   --------------------------------------------------------- */
+/*
+ * Read a non-negative integer JSON property.
+ *
+ * Example:
+ * {"starting_capital_minor_units": 1000000}
+ */
+static int json_get_int64(
+    const char *json,
+    const char *key,
+    int64_t *output
+) {
+    if (json == NULL || key == NULL || output == NULL) {
+        return 0;
+    }
 
+    char pattern[128];
+
+    int length = snprintf(
+        pattern,
+        sizeof(pattern),
+        "\"%s\"",
+        key
+    );
+
+    if (length <= 0 || (size_t)length >= sizeof(pattern)) {
+        return 0;
+    }
+
+    const char *position = strstr(json, pattern);
+
+    if (position == NULL) {
+        return 0;
+    }
+
+    position += strlen(pattern);
+
+    while (isspace((unsigned char)*position)) {
+        position++;
+    }
+
+    if (*position++ != ':') {
+        return 0;
+    }
+
+    while (isspace((unsigned char)*position)) {
+        position++;
+    }
+
+    if (*position < '0' || *position > '9') {
+        return 0;
+    }
+
+    errno = 0;
+
+    char *end = NULL;
+    long long value = strtoll(position, &end, 10);
+
+    if (errno == ERANGE || end == position || value < 0) {
+        return 0;
+    }
+
+    while (isspace((unsigned char)*end)) {
+        end++;
+    }
+
+    if (*end != ',' && *end != '}') {
+        return 0;
+    }
+
+    *output = (int64_t)value;
+    return 1;
+}
+
+/* Append a JSON-escaped string to an output buffer. */
 static int json_append_escaped(
     char *output,
     size_t capacity,
     size_t *used,
     const char *input
 ) {
+    if (output == NULL || used == NULL || input == NULL ||
+        *used >= capacity) {
+        return 0;
+    }
+
     for (size_t i = 0; input[i] != '\0'; i++) {
         const char *escaped = NULL;
         char temporary[2] = { input[i], '\0' };
@@ -195,6 +268,46 @@ static int json_append_escaped(
 
     return 1;
 }
+
+/* =========================================================
+   AUTHENTICATION
+   ========================================================= */
+
+static int get_authenticated_user(
+    sqlite3 *db,
+    const ApiRequest *request,
+    User *user,
+    char *token,
+    size_t token_size
+) {
+    const char prefix[] = "Bearer ";
+
+    if (strncmp(
+            request->authorization,
+            prefix,
+            sizeof(prefix) - 1
+        ) != 0) {
+        return 0;
+    }
+
+    const char *provided_token =
+        request->authorization + sizeof(prefix) - 1;
+
+    size_t length = strlen(provided_token);
+
+    if (length != SESSION_TOKEN_BYTES * 2 ||
+        length + 1 > token_size) {
+        return 0;
+    }
+
+    memcpy(token, provided_token, length + 1);
+
+    return auth_validate_session(db, token, user) == MM_SUCCESS;
+}
+
+/* =========================================================
+   USER RESPONSE
+   ========================================================= */
 
 static void api_user_response(
     ApiResponse *response,
@@ -287,46 +400,10 @@ static void api_user_response(
     api_set_response(response, status, body);
 }
 
-/* ---------------------------------------------------------
-   AUTHORIZATION
-   --------------------------------------------------------- */
-
-static int get_authenticated_user(
-    sqlite3 *db,
-    const ApiRequest *request,
-    User *user,
-    char *token,
-    size_t token_size
-) {
-    const char prefix[] = "Bearer ";
-
-    if (strncmp(
-            request->authorization,
-            prefix,
-            sizeof(prefix) - 1
-        ) != 0) {
-        return 0;
-    }
-
-    const char *provided_token =
-        request->authorization + sizeof(prefix) - 1;
-
-    size_t length = strlen(provided_token);
-
-    if (length != SESSION_TOKEN_BYTES * 2 ||
-        length + 1 > token_size) {
-        return 0;
-    }
-
-    memcpy(token, provided_token, length + 1);
-
-    return auth_validate_session(db, token, user) == MM_SUCCESS;
-}
-
-/* ---------------------------------------------------------
+/* =========================================================
    REGISTRATION
    POST /api/auth/register
-   --------------------------------------------------------- */
+   ========================================================= */
 
 static void handle_register(
     sqlite3 *db,
@@ -362,8 +439,11 @@ static void handle_register(
 
     if (result != MM_SUCCESS) {
         if (result == MM_INVALID_INPUT) {
-            api_error(response, 400,
-                "Invalid registration data or account already exists");
+            api_error(
+                response,
+                400,
+                "Invalid registration data or account already exists"
+            );
         } else {
             api_error(response, 500, "Registration failed");
         }
@@ -381,17 +461,21 @@ static void handle_register(
     );
 
     if (result != MM_SUCCESS) {
-        api_error(response, 500, "Account created but session creation failed");
+        api_error(
+            response,
+            500,
+            "Account created but session creation failed"
+        );
         return;
     }
 
     api_user_response(response, 201, &user, token);
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    LOGIN
    POST /api/auth/login
-   --------------------------------------------------------- */
+   ========================================================= */
 
 static void handle_login(
     sqlite3 *db,
@@ -447,10 +531,10 @@ static void handle_login(
     api_user_response(response, 200, &user, token);
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    CURRENT USER
    GET /api/auth/me
-   --------------------------------------------------------- */
+   ========================================================= */
 
 static void handle_me(
     sqlite3 *db,
@@ -469,10 +553,10 @@ static void handle_me(
     api_user_response(response, 200, &user, NULL);
 }
 
-/* ---------------------------------------------------------
+/* =========================================================
    LOGOUT
    POST /api/auth/logout
-   --------------------------------------------------------- */
+   ========================================================= */
 
 static void handle_logout(
     sqlite3 *db,
@@ -501,16 +585,1291 @@ static void handle_logout(
         "{\"success\":true,\"message\":\"Logged out successfully\"}"
     );
 }
-/* Business route dispatcher declaration */
+
+/* =========================================================
+   BUSINESS SERIALIZATION
+   ========================================================= */
+
+static int api_append_business(
+    char *output,
+    size_t capacity,
+    size_t *used,
+    const Business *business
+) {
+    int written = snprintf(
+        output + *used,
+        capacity - *used,
+        "{\"id\":%d,\"name\":\"",
+        business->id
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= capacity - *used) {
+        return 0;
+    }
+
+    *used += (size_t)written;
+
+    if (!json_append_escaped(
+            output, capacity, used, business->name)) {
+        return 0;
+    }
+
+    written = snprintf(
+        output + *used,
+        capacity - *used,
+        "\",\"owner_user_id\":%d,"
+        "\"starting_capital_minor_units\":%lld,"
+        "\"current_capital_minor_units\":%lld,"
+        "\"currency_code\":\"%s\","
+        "\"minor_unit_digits\":%d}",
+        business->owner_user_id,
+        (long long)business->starting_capital_minor_units,
+        (long long)business->current_capital_minor_units,
+        business->currency_code,
+        business->minor_unit_digits
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= capacity - *used) {
+        return 0;
+    }
+
+    *used += (size_t)written;
+    return 1;
+}
+
+/* =========================================================
+   BUSINESS CREATE
+   POST /api/businesses
+   ========================================================= */
+
+static void handle_business_create(
+    sqlite3 *db,
+    const ApiRequest *request,
+    ApiResponse *response,
+    const User *user
+) {
+    char name[MAX_NAME_LENGTH];
+    char currency_code[4];
+
+    int64_t starting_capital = 0;
+
+    if (!json_get_string(
+            request->body, "name",
+            name, sizeof(name)) ||
+        !json_get_int64(
+            request->body,
+            "starting_capital_minor_units",
+            &starting_capital)) {
+        api_error(response, 400, "Invalid business data");
+        return;
+    }
+
+    Business business = {0};
+    MMStatus result;
+
+    if (strstr(request->body, "\"currency_code\"") != NULL) {
+        if (!json_get_string(
+                request->body,
+                "currency_code",
+                currency_code,
+                sizeof(currency_code))) {
+            api_error(response, 400, "Invalid currency code");
+            return;
+        }
+
+        result = business_create_with_currency(
+            db,
+            user->id,
+            name,
+            starting_capital,
+            currency_code,
+            &business
+        );
+    } else {
+        result = business_create(
+            db,
+            user->id,
+            name,
+            starting_capital,
+            &business
+        );
+    }
+
+    if (result != MM_SUCCESS) {
+        if (result == MM_INVALID_INPUT) {
+            api_error(response, 400, "Invalid business data or currency");
+        } else if (result == MM_NOT_FOUND) {
+            api_error(response, 404, "User not found");
+        } else {
+            api_error(response, 500, "Business creation failed");
+        }
+
+        return;
+    }
+
+    char body[2048];
+    size_t used = 0;
+
+    int written = snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"business\":"
+    );
+
+    if (written <= 0 || (size_t)written >= sizeof(body)) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    used = (size_t)written;
+
+    if (!api_append_business(
+            body, sizeof(body), &used, &business)) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    written = snprintf(
+        body + used,
+        sizeof(body) - used,
+        "}"
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= sizeof(body) - used) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    api_set_response(response, 201, body);
+}
+
+/* =========================================================
+   BUSINESS LIST
+   GET /api/businesses
+   ========================================================= */
+
+static void handle_business_list(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user
+) {
+    const char *sql =
+        "SELECT id, owner_user_id, name, "
+        "starting_capital_minor_units, "
+        "current_capital_minor_units, "
+        "currency_code, minor_unit_digits "
+        "FROM businesses "
+        "WHERE owner_user_id = ? "
+        "ORDER BY id ASC;";
+
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(
+            db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        api_error(response, 500, "Could not retrieve businesses");
+        return;
+    }
+
+    sqlite3_bind_int(stmt, 1, user->id);
+
+    char body[API_BODY_SIZE];
+    size_t used = 0;
+
+    int written = snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"businesses\":["
+    );
+
+    if (written <= 0 || (size_t)written >= sizeof(body)) {
+        sqlite3_finalize(stmt);
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    used = (size_t)written;
+
+    int first = 1;
+    int result;
+
+    while ((result = sqlite3_step(stmt)) == SQLITE_ROW) {
+        Business business = {0};
+
+        const unsigned char *name =
+            sqlite3_column_text(stmt, 2);
+
+        const unsigned char *currency =
+            sqlite3_column_text(stmt, 5);
+
+        if (name == NULL || currency == NULL) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Invalid business record");
+            return;
+        }
+
+        business.id = sqlite3_column_int(stmt, 0);
+        business.owner_user_id = sqlite3_column_int(stmt, 1);
+
+        snprintf(
+            business.name,
+            sizeof(business.name),
+            "%s",
+            (const char *)name
+        );
+
+        business.starting_capital_minor_units =
+            sqlite3_column_int64(stmt, 3);
+
+        business.current_capital_minor_units =
+            sqlite3_column_int64(stmt, 4);
+
+        snprintf(
+            business.currency_code,
+            sizeof(business.currency_code),
+            "%s",
+            (const char *)currency
+        );
+
+        business.minor_unit_digits =
+            sqlite3_column_int(stmt, 6);
+
+        if (!first) {
+            if (used + 1 >= sizeof(body)) {
+                sqlite3_finalize(stmt);
+                api_error(response, 500, "Response too large");
+                return;
+            }
+
+            body[used++] = ',';
+            body[used] = '\0';
+        }
+
+        if (!api_append_business(
+                body, sizeof(body), &used, &business)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+
+        first = 0;
+    }
+
+    sqlite3_finalize(stmt);
+
+    if (result != SQLITE_DONE) {
+        api_error(response, 500, "Could not retrieve businesses");
+        return;
+    }
+
+    written = snprintf(
+        body + used,
+        sizeof(body) - used,
+        "]}"
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= sizeof(body) - used) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    api_set_response(response, 200, body);
+}
+
+/* =========================================================
+   BUSINESS GET
+   GET /api/businesses/{business_id}
+   ========================================================= */
+
+static void handle_business_get(
+    sqlite3 *db,
+    int business_id,
+    ApiResponse *response,
+    const User *user
+) {
+    Business business = {0};
+
+    MMStatus result = business_get(
+        db,
+        user->id,
+        business_id,
+        &business
+    );
+
+    if (result != MM_SUCCESS) {
+        if (result == MM_NOT_FOUND) {
+            api_error(response, 404, "Business not found");
+        } else {
+            api_error(response, 500, "Could not retrieve business");
+        }
+
+        return;
+    }
+
+    char body[2048];
+    size_t used = 0;
+
+    int written = snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"business\":"
+    );
+
+    if (written <= 0 || (size_t)written >= sizeof(body)) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    used = (size_t)written;
+
+    if (!api_append_business(
+            body, sizeof(body), &used, &business)) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    written = snprintf(
+        body + used,
+        sizeof(body) - used,
+        "}"
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= sizeof(body) - used) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    api_set_response(response, 200, body);
+}
+
+
+/* =========================================================
+   INVENTORY API
+   ========================================================= */
+
+#define API_MAX_PRODUCTS 256
+
+/* Serialize one Product. */
+static int api_append_product(
+    char *output,
+    size_t capacity,
+    size_t *used,
+    const Product *product
+) {
+    if (*used >= capacity) {
+        return 0;
+    }
+
+    int written = snprintf(
+        output + *used,
+        capacity - *used,
+        "{\"id\":%d,\"business_id\":%d,\"name\":\"",
+        product->id,
+        product->business_id
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= capacity - *used) {
+        return 0;
+    }
+
+    *used += (size_t)written;
+
+    if (!json_append_escaped(
+            output, capacity, used, product->name)) {
+        return 0;
+    }
+
+    written = snprintf(
+        output + *used,
+        capacity - *used,
+        "\",\"cost_price_minor_units\":%lld,"
+        "\"selling_price_minor_units\":%lld,"
+        "\"stock_quantity\":%d}",
+        (long long)product->cost_price_minor_units,
+        (long long)product->selling_price_minor_units,
+        product->stock_quantity
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= capacity - *used) {
+        return 0;
+    }
+
+    *used += (size_t)written;
+    return 1;
+}
+
+/* Parse a positive integer ID from a URL path. */
+static int api_parse_path_id(
+    const char *text,
+    const char **end_position,
+    int *id
+) {
+    if (text == NULL || end_position == NULL || id == NULL) {
+        return 0;
+    }
+
+    errno = 0;
+
+    char *end = NULL;
+    long value = strtol(text, &end, 10);
+
+    if (errno == ERANGE ||
+        end == text ||
+        value <= 0 ||
+        value > INT_MAX) {
+        return 0;
+    }
+
+    *id = (int)value;
+    *end_position = end;
+
+    return 1;
+}
+
+/* GET /api/businesses/{business_id}/removals */
+static void handle_inventory_removals(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    sqlite3_stmt *stmt = NULL;
+
+    /* Verify that this business belongs to the authenticated user. */
+    const char *ownership_sql =
+        "SELECT 1 FROM businesses "
+        "WHERE id = ?1 AND owner_user_id = ?2";
+
+    if (sqlite3_prepare_v2(
+            db, ownership_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        api_error(response, 500, "Could not verify business ownership");
+        return;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+    sqlite3_bind_int(stmt, 2, user->id);
+
+    int step_result = sqlite3_step(stmt);
+    sqlite3_finalize(stmt);
+    stmt = NULL;
+
+    if (step_result == SQLITE_DONE) {
+        api_error(response, 404, "Business not found");
+        return;
+    }
+
+    if (step_result != SQLITE_ROW) {
+        api_error(response, 500, "Could not verify business ownership");
+        return;
+    }
+
+    /* Retrieve the latest 100 stock-removal records. */
+    const char *history_sql =
+        "SELECT id, product_id, product_name, quantity, "
+        "unit_cost_minor_units, value_minor_units, "
+        "old_stock, new_stock, reason, note, created_at "
+        "FROM stock_removals "
+        "WHERE business_id = ?1 "
+        "ORDER BY id DESC LIMIT 100";
+
+    if (sqlite3_prepare_v2(
+            db, history_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        api_error(response, 500, "Could not retrieve stock history");
+        return;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+
+    char body[API_BODY_SIZE];
+    size_t used = 0;
+
+    int written = snprintf(
+        body, sizeof(body),
+        "{\"success\":true,\"removals\":["
+    );
+
+    if (written <= 0 || (size_t)written >= sizeof(body)) {
+        sqlite3_finalize(stmt);
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    used = (size_t)written;
+
+    size_t count = 0;
+
+    while ((step_result = sqlite3_step(stmt)) == SQLITE_ROW) {
+        if (count > 0) {
+            if (used + 1 >= sizeof(body)) {
+                sqlite3_finalize(stmt);
+                api_error(response, 500, "Response too large");
+                return;
+            }
+
+            body[used++] = ',';
+            body[used] = '\0';
+        }
+
+        /* Record ID and nullable product ID. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "{\"id\":%d,\"product_id\":",
+            sqlite3_column_int(stmt, 0)
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        if (sqlite3_column_type(stmt, 1) == SQLITE_NULL) {
+            written = snprintf(
+                body + used, sizeof(body) - used, "null"
+            );
+        } else {
+            written = snprintf(
+                body + used, sizeof(body) - used,
+                "%d", sqlite3_column_int(stmt, 1)
+            );
+        }
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        /* Product name. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            ",\"product_name\":\""
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        const char *product_name =
+            (const char *)sqlite3_column_text(stmt, 2);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, product_name)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        body[used] = '\0';
+
+        /* Numeric fields. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "\",\"quantity\":%d,"
+            "\"unit_cost_minor_units\":%lld,"
+            "\"value_minor_units\":%lld,"
+            "\"old_stock\":%d,"
+            "\"new_stock\":%d,"
+            "\"reason\":\"",
+            sqlite3_column_int(stmt, 3),
+            (long long)sqlite3_column_int64(stmt, 4),
+            (long long)sqlite3_column_int64(stmt, 5),
+            sqlite3_column_int(stmt, 6),
+            sqlite3_column_int(stmt, 7)
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        /* Reason. */
+        const char *reason =
+            (const char *)sqlite3_column_text(stmt, 8);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, reason)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        body[used] = '\0';
+
+        /* Note. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "\",\"note\":\""
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        const char *note =
+            (const char *)sqlite3_column_text(stmt, 9);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, note)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        body[used] = '\0';
+
+        /* Timestamp and end of record. */
+        written = snprintf(
+            body + used, sizeof(body) - used,
+            "\",\"created_at\":\""
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+        used += (size_t)written;
+
+        const char *created_at =
+            (const char *)sqlite3_column_text(stmt, 10);
+
+        if (!json_append_escaped(
+                body, sizeof(body), &used, created_at)) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+
+        written = snprintf(
+            body + used, sizeof(body) - used, "\"}"
+        );
+
+        if (written <= 0 ||
+            (size_t)written >= sizeof(body) - used) {
+            sqlite3_finalize(stmt);
+            api_error(response, 500, "Response too large");
+            return;
+        }
+
+        used += (size_t)written;
+        count++;
+    }
+
+    sqlite3_finalize(stmt);
+
+    if (step_result != SQLITE_DONE) {
+        api_error(response, 500, "Could not retrieve stock history");
+        return;
+    }
+
+    written = snprintf(
+        body + used, sizeof(body) - used, "]}"
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= sizeof(body) - used) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    api_set_response(response, 200, body);
+}
+
+
+/* GET /api/businesses/{business_id}/products */
+static void handle_inventory_list(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    Product products[API_MAX_PRODUCTS];
+    size_t count = 0;
+
+    MMStatus result = inventory_list_products(
+        db,
+        user->id,
+        business_id,
+        products,
+        API_MAX_PRODUCTS,
+        &count
+    );
+
+    if (result != MM_SUCCESS) {
+        if (result == MM_NOT_FOUND) {
+            api_error(response, 404, "Business not found");
+        } else if (result == MM_INVALID_INPUT) {
+            api_error(response, 500, "Product list exceeds the current API limit");
+        } else {
+            api_error(response, 500, "Could not retrieve products");
+        }
+
+        return;
+    }
+
+    char body[API_BODY_SIZE];
+    size_t used = 0;
+
+    int written = snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"products\":["
+    );
+
+    if (written <= 0 || (size_t)written >= sizeof(body)) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    used = (size_t)written;
+
+    for (size_t i = 0; i < count; i++) {
+        if (i > 0) {
+            if (used + 1 >= sizeof(body)) {
+                api_error(response, 500, "Response too large");
+                return;
+            }
+
+            body[used++] = ',';
+            body[used] = '\0';
+        }
+
+        if (!api_append_product(
+                body, sizeof(body), &used, &products[i])) {
+            api_error(response, 500, "Response too large");
+            return;
+        }
+    }
+
+    written = snprintf(
+        body + used,
+        sizeof(body) - used,
+        "]}"
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= sizeof(body) - used) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    api_set_response(response, 200, body);
+}
+
+/* POST /api/businesses/{business_id}/products */
+static void handle_inventory_add(
+    sqlite3 *db,
+    const ApiRequest *request,
+    ApiResponse *response,
+    const User *user,
+    int business_id
+) {
+    char name[MAX_NAME_LENGTH];
+
+    int64_t cost_price = 0;
+    int64_t selling_price = 0;
+    int64_t stock_quantity = 0;
+
+    if (!json_get_string(
+            request->body, "name",
+            name, sizeof(name)) ||
+        !json_get_int64(
+            request->body, "cost_price_minor_units",
+            &cost_price) ||
+        !json_get_int64(
+            request->body, "selling_price_minor_units",
+            &selling_price) ||
+        !json_get_int64(
+            request->body, "stock_quantity",
+            &stock_quantity) ||
+        stock_quantity > INT_MAX) {
+        api_error(response, 400, "Invalid product data");
+        return;
+    }
+
+    Product product = {0};
+
+    MMStatus result = inventory_add_product(
+        db,
+        user->id,
+        business_id,
+        name,
+        cost_price,
+        selling_price,
+        (int)stock_quantity,
+        &product
+    );
+
+    if (result != MM_SUCCESS) {
+        if (result == MM_INVALID_INPUT) {
+            api_error(response, 400, "Invalid product data or product name already exists");
+        } else if (result == MM_NOT_FOUND) {
+            api_error(response, 404, "Business not found");
+        } else {
+            api_error(response, 500, "Could not create product");
+        }
+
+        return;
+    }
+
+    char body[2048];
+    size_t used = 0;
+
+    int written = snprintf(
+        body,
+        sizeof(body),
+        "{\"success\":true,\"product\":"
+    );
+
+    if (written <= 0 || (size_t)written >= sizeof(body)) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    used = (size_t)written;
+
+    if (!api_append_product(
+            body, sizeof(body), &used, &product)) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    written = snprintf(
+        body + used,
+        sizeof(body) - used,
+        "}"
+    );
+
+    if (written <= 0 ||
+        (size_t)written >= sizeof(body) - used) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    api_set_response(response, 201, body);
+}
+
+/* PUT /api/businesses/{business_id}/products/{product_id} */
+static void handle_inventory_update(
+    sqlite3 *db,
+    const ApiRequest *request,
+    ApiResponse *response,
+    const User *user,
+    int business_id,
+    int product_id
+) {
+    int64_t cost_price = 0;
+    int64_t selling_price = 0;
+
+    if (!json_get_int64(
+            request->body, "cost_price_minor_units",
+            &cost_price) ||
+        !json_get_int64(
+            request->body, "selling_price_minor_units",
+            &selling_price)) {
+        api_error(response, 400, "Invalid product price data");
+        return;
+    }
+
+    MMStatus result = inventory_update_product(
+        db,
+        user->id,
+        business_id,
+        product_id,
+        cost_price,
+        selling_price
+    );
+
+    if (result != MM_SUCCESS) {
+        if (result == MM_INVALID_INPUT) {
+            api_error(response, 400, "Invalid product prices");
+        } else if (result == MM_NOT_FOUND) {
+            api_error(response, 404, "Product not found");
+        } else {
+            api_error(response, 500, "Could not update product");
+        }
+
+        return;
+    }
+
+    api_set_response(
+        response,
+        200,
+        "{\"success\":true,\"message\":\"Product updated successfully\"}"
+    );
+}
+
+/* POST /api/businesses/{business_id}/products/{product_id}/restock */
+static void handle_inventory_restock(
+    sqlite3 *db,
+    const ApiRequest *request,
+    ApiResponse *response,
+    const User *user,
+    int business_id,
+    int product_id
+) {
+    int64_t quantity = 0;
+
+    if (!json_get_int64(
+            request->body, "quantity", &quantity) ||
+        quantity <= 0 ||
+        quantity > INT_MAX) {
+        api_error(response, 400, "Invalid restock quantity");
+        return;
+    }
+
+    MMStatus result = inventory_restock_product(
+        db,
+        user->id,
+        business_id,
+        product_id,
+        (int)quantity
+    );
+
+    if (result != MM_SUCCESS) {
+        if (result == MM_INVALID_INPUT) {
+            api_error(response, 400, "Invalid restock quantity");
+        } else if (result == MM_NOT_FOUND) {
+            api_error(response, 404, "Product not found or stock limit exceeded");
+        } else {
+            api_error(response, 500, "Could not restock product");
+        }
+
+        return;
+    }
+
+    api_set_response(
+        response,
+        200,
+        "{\"success\":true,\"message\":\"Product restocked successfully\"}"
+    );
+}
+
+
+/* POST /api/businesses/{business_id}/products/{product_id}/remove-stock */
+static void handle_inventory_remove_stock(
+    sqlite3 *db,
+    const ApiRequest *request,
+    ApiResponse *response,
+    const User *user,
+    int business_id,
+    int product_id
+) {
+    int64_t quantity = 0;
+    char reason[32];
+    char note[256];
+
+    if (!json_get_int64(request->body, "quantity", &quantity) ||
+        quantity <= 0 || quantity > INT_MAX) {
+        api_error(response, 400, "Invalid removal quantity");
+        return;
+    }
+
+    if (!json_get_string(
+            request->body, "reason", reason, sizeof(reason))) {
+        api_error(response, 400, "Invalid removal reason");
+        return;
+    }
+
+    if (!json_get_string(
+            request->body, "note", note, sizeof(note))) {
+        note[0] = '\0';
+    }
+
+    MMStatus result = inventory_remove_stock(
+        db,
+        user->id,
+        business_id,
+        product_id,
+        (int)quantity,
+        reason,
+        note
+    );
+
+    if (result != MM_SUCCESS) {
+        if (result == MM_INVALID_INPUT) {
+            api_error(response, 400,
+                "Invalid quantity, reason, or insufficient stock");
+        } else if (result == MM_NOT_FOUND) {
+            api_error(response, 404, "Product not found");
+        } else {
+            api_error(response, 500, "Could not remove stock");
+        }
+
+        return;
+    }
+
+    api_set_response(
+        response,
+        200,
+        "{\"success\":true,\"message\":\"Stock removed successfully\"}"
+    );
+}
+
+/* DELETE /api/businesses/{business_id}/products/{product_id} */
+static void handle_inventory_delete(
+    sqlite3 *db,
+    ApiResponse *response,
+    const User *user,
+    int business_id,
+    int product_id
+) {
+    MMStatus result = inventory_remove_product(
+        db,
+        user->id,
+        business_id,
+        product_id
+    );
+
+    if (result != MM_SUCCESS) {
+        if (result == MM_NOT_FOUND) {
+            api_error(response, 404, "Product not found");
+        } else {
+            api_error(response, 500, "Could not delete product");
+        }
+
+        return;
+    }
+
+    api_set_response(
+        response,
+        200,
+        "{\"success\":true,\"message\":\"Product deleted successfully\"}"
+    );
+}
+
+/* =========================================================
+   BUSINESS ROUTE DISPATCHER
+   ========================================================= */
+
 static void handle_business_routes(
     sqlite3 *db,
     const ApiRequest *request,
     ApiResponse *response
-);
+) {
+    User user = {0};
+    char token[SESSION_TOKEN_HEX_LENGTH];
 
-/* ---------------------------------------------------------
-   MAIN ROUTER
-   --------------------------------------------------------- */
+    if (!get_authenticated_user(
+            db,
+            request,
+            &user,
+            token,
+            sizeof(token))) {
+        api_error(response, 401, "Authentication required");
+        return;
+    }
+
+    /* GET/POST /api/businesses */
+    if (strcmp(request->path, "/api/businesses") == 0) {
+        if (strcmp(request->method, "POST") == 0) {
+            handle_business_create(db, request, response, &user);
+        } else if (strcmp(request->method, "GET") == 0) {
+            handle_business_list(db, response, &user);
+        } else {
+            api_error(response, 405, "Method not allowed");
+        }
+
+        return;
+    }
+
+    const char *business_prefix = "/api/businesses/";
+    size_t business_prefix_length = strlen(business_prefix);
+
+    if (strncmp(
+            request->path,
+            business_prefix,
+            business_prefix_length) != 0) {
+        api_error(response, 404, "Business route not found");
+        return;
+    }
+
+    /* Parse business ID. */
+    const char *position = NULL;
+    int business_id = 0;
+
+    if (!api_parse_path_id(
+            request->path + business_prefix_length,
+            &position,
+            &business_id)) {
+        api_error(response, 400, "Invalid business ID");
+        return;
+    }
+
+    /* GET /api/businesses/{business_id} */
+    if (*position == '\0') {
+        if (strcmp(request->method, "GET") != 0) {
+            api_error(response, 405, "Method not allowed");
+            return;
+        }
+
+        handle_business_get(
+            db,
+            business_id,
+            response,
+            &user
+        );
+
+        return;
+    }
+
+    /* GET /api/businesses/{business_id}/removals */
+    if (strcmp(position, "/removals") == 0) {
+        if (strcmp(request->method, "GET") != 0) {
+            api_error(response, 405, "Method not allowed");
+            return;
+        }
+
+        handle_inventory_removals(
+            db,
+            response,
+            &user,
+            business_id
+        );
+
+        return;
+    }
+
+
+    /* The next route segment must be /products. */
+    const char *products_segment = "/products";
+    size_t products_length = strlen(products_segment);
+
+    if (strncmp(position, products_segment, products_length) != 0 ||
+        (position[products_length] != '\0' &&
+         position[products_length] != '/')) {
+        api_error(response, 404, "Business route not found");
+        return;
+    }
+
+    position += products_length;
+
+    /* GET/POST /api/businesses/{business_id}/products */
+    if (*position == '\0') {
+        if (strcmp(request->method, "GET") == 0) {
+            handle_inventory_list(
+                db, response, &user, business_id
+            );
+        } else if (strcmp(request->method, "POST") == 0) {
+            handle_inventory_add(
+                db, request, response, &user, business_id
+            );
+        } else {
+            api_error(response, 405, "Method not allowed");
+        }
+
+        return;
+    }
+
+    /* Product-specific routes must begin with a slash. */
+    if (*position != '/') {
+        api_error(response, 404, "Inventory route not found");
+        return;
+    }
+
+    position++;
+
+    int product_id = 0;
+    const char *after_product_id = NULL;
+
+    if (!api_parse_path_id(
+            position,
+            &after_product_id,
+            &product_id)) {
+        api_error(response, 400, "Invalid product ID");
+        return;
+    }
+
+    /* PUT/DELETE /products/{product_id} */
+    if (*after_product_id == '\0') {
+        if (strcmp(request->method, "PUT") == 0) {
+            handle_inventory_update(
+                db,
+                request,
+                response,
+                &user,
+                business_id,
+                product_id
+            );
+        } else if (strcmp(request->method, "DELETE") == 0) {
+            handle_inventory_delete(
+                db,
+                response,
+                &user,
+                business_id,
+                product_id
+            );
+        } else {
+            api_error(response, 405, "Method not allowed");
+        }
+
+        return;
+    }
+
+    /* POST /products/{product_id}/remove-stock */
+if (strcmp(after_product_id, "/remove-stock") == 0) {
+    if (strcmp(request->method, "POST") != 0) {
+        api_error(response, 405, "Method not allowed");
+        return;
+    }
+
+    handle_inventory_remove_stock(
+        db,
+        request,
+        response,
+        &user,
+        business_id,
+        product_id
+    );
+
+    return;
+}
+
+    /* POST /products/{product_id}/restock */
+    if (strcmp(after_product_id, "/restock") == 0) {
+        if (strcmp(request->method, "POST") != 0) {
+            api_error(response, 405, "Method not allowed");
+            return;
+        }
+
+        handle_inventory_restock(
+            db,
+            request,
+            response,
+            &user,
+            business_id,
+            product_id
+        );
+
+        return;
+    }
+
+    api_error(response, 404, "Inventory route not found");
+}
+
+/* =========================================================
+   MAIN API ROUTER
+   ========================================================= */
 
 void api_handle_request(
     sqlite3 *db,
@@ -555,570 +1914,20 @@ void api_handle_request(
         handle_logout(db, request, response);
         return;
     }
-    /*
-     * BUSINESS ROUTES
-     */
+
+    /* Business and inventory routes. */
+    const char *business_route = "/api/businesses";
+    size_t business_route_length = strlen(business_route);
+
     if (strncmp(
             request->path,
-            "/api/businesses",
-            strlen("/api/businesses")) == 0 &&
-        (request->path[strlen("/api/businesses")] == '\0' ||
-         request->path[strlen("/api/businesses")] == '/')) {
-
+            business_route,
+            business_route_length) == 0 &&
+        (request->path[business_route_length] == '\0' ||
+         request->path[business_route_length] == '/')) {
         handle_business_routes(db, request, response);
         return;
     }
 
     api_error(response, 404, "API route not found");
-}
-
-/* ---------------------------------------------------------
-   BUSINESS API
-   --------------------------------------------------------- */
-
-/*
- * Read a non-negative integer JSON property.
- *
- * Example:
- * {"starting_capital_minor_units": 1000000}
- */
-static int json_get_int64(
-    const char *json,
-    const char *key,
-    int64_t *output
-) {
-    if (json == NULL || key == NULL || output == NULL) {
-        return 0;
-    }
-
-    char pattern[128];
-
-    int length = snprintf(
-        pattern,
-        sizeof(pattern),
-        "\"%s\"",
-        key
-    );
-
-    if (length <= 0 || (size_t)length >= sizeof(pattern)) {
-        return 0;
-    }
-
-    const char *position = strstr(json, pattern);
-
-    if (position == NULL) {
-        return 0;
-    }
-
-    position += strlen(pattern);
-
-    while (isspace((unsigned char)*position)) {
-        position++;
-    }
-
-    if (*position++ != ':') {
-        return 0;
-    }
-
-    while (isspace((unsigned char)*position)) {
-        position++;
-    }
-
-    if (*position < '0' || *position > '9') {
-        return 0;
-    }
-
-    errno = 0;
-
-    char *end = NULL;
-    long long value = strtoll(position, &end, 10);
-
-    if (errno == ERANGE || end == position || value < 0) {
-        return 0;
-    }
-
-    while (isspace((unsigned char)*end)) {
-        end++;
-    }
-
-    if (*end != ',' && *end != '}') {
-        return 0;
-    }
-
-    *output = (int64_t)value;
-    return 1;
-}
-
-
-/*
- * Append one serialized Business object to a JSON buffer.
- */
-static int api_append_business(
-    char *output,
-    size_t capacity,
-    size_t *used,
-    const Business *business
-) {
-    int written = snprintf(
-        output + *used,
-        capacity - *used,
-        "{\"id\":%d,\"name\":\"",
-        business->id
-    );
-
-    if (written <= 0 ||
-        (size_t)written >= capacity - *used) {
-        return 0;
-    }
-
-    *used += (size_t)written;
-
-    if (!json_append_escaped(
-            output,
-            capacity,
-            used,
-            business->name)) {
-        return 0;
-    }
-
-    written = snprintf(
-        output + *used,
-        capacity - *used,
-        "\",\"owner_user_id\":%d,"
-        "\"starting_capital_minor_units\":%lld,"
-        "\"current_capital_minor_units\":%lld,"
-        "\"currency_code\":\"%s\","
-        "\"minor_unit_digits\":%d}",
-        business->owner_user_id,
-        (long long)business->starting_capital_minor_units,
-        (long long)business->current_capital_minor_units,
-        business->currency_code,
-        business->minor_unit_digits
-    );
-
-    if (written <= 0 ||
-        (size_t)written >= capacity - *used) {
-        return 0;
-    }
-
-    *used += (size_t)written;
-    return 1;
-}
-
-
-/*
- * POST /api/businesses
- *
- * Required JSON:
- * {
- *   "name": "My Shop",
- *   "starting_capital_minor_units": 1000000
- * }
- *
- * Optional:
- * "currency_code": "USD"
- *
- * If currency_code is omitted, THB is used.
- */
-static void handle_business_create(
-    sqlite3 *db,
-    const ApiRequest *request,
-    ApiResponse *response,
-    const User *user
-) {
-    char name[MAX_NAME_LENGTH];
-    char currency_code[4];
-
-    int64_t starting_capital = 0;
-
-    if (!json_get_string(
-            request->body,
-            "name",
-            name,
-            sizeof(name)) ||
-        !json_get_int64(
-            request->body,
-            "starting_capital_minor_units",
-            &starting_capital)) {
-        api_error(response, 400, "Invalid business data");
-        return;
-    }
-
-    Business business = {0};
-
-    MMStatus result;
-
-    /*
-     * Currency is optional.
-     * The default business currency is THB.
-     */
-    if (strstr(request->body, "\"currency_code\"") != NULL) {
-        if (!json_get_string(
-                request->body,
-                "currency_code",
-                currency_code,
-                sizeof(currency_code))) {
-            api_error(response, 400, "Invalid currency code");
-            return;
-        }
-
-        result = business_create_with_currency(
-            db,
-            user->id,
-            name,
-            starting_capital,
-            currency_code,
-            &business
-        );
-    } else {
-        result = business_create(
-            db,
-            user->id,
-            name,
-            starting_capital,
-            &business
-        );
-    }
-
-    if (result != MM_SUCCESS) {
-        if (result == MM_INVALID_INPUT) {
-            api_error(response, 400, "Invalid business data or currency");
-        } else if (result == MM_NOT_FOUND) {
-            api_error(response, 404, "User not found");
-        } else {
-            api_error(response, 500, "Business creation failed");
-        }
-
-        return;
-    }
-
-    char body[2048];
-
-    size_t used = 0;
-
-    int written = snprintf(
-        body,
-        sizeof(body),
-        "{\"success\":true,\"business\":"
-    );
-
-    if (written <= 0 || (size_t)written >= sizeof(body)) {
-        api_error(response, 500, "Response construction failed");
-        return;
-    }
-
-    used = (size_t)written;
-
-    if (!api_append_business(
-            body,
-            sizeof(body),
-            &used,
-            &business)) {
-        api_error(response, 500, "Response construction failed");
-        return;
-    }
-
-    written = snprintf(
-        body + used,
-        sizeof(body) - used,
-        "}"
-    );
-
-    if (written <= 0 ||
-        (size_t)written >= sizeof(body) - used) {
-        api_error(response, 500, "Response construction failed");
-        return;
-    }
-
-    api_set_response(response, 201, body);
-}
-
-
-/*
- * GET /api/businesses
- *
- * List only businesses owned by the authenticated user.
- */
-static void handle_business_list(
-    sqlite3 *db,
-    ApiResponse *response,
-    const User *user
-) {
-    const char *sql =
-        "SELECT id, owner_user_id, name, "
-        "starting_capital_minor_units, "
-        "current_capital_minor_units, "
-        "currency_code, minor_unit_digits "
-        "FROM businesses "
-        "WHERE owner_user_id = ? "
-        "ORDER BY id ASC;";
-
-    sqlite3_stmt *stmt = NULL;
-
-    if (sqlite3_prepare_v2(
-            db,
-            sql,
-            -1,
-            &stmt,
-            NULL) != SQLITE_OK) {
-        api_error(response, 500, "Could not retrieve businesses");
-        return;
-    }
-
-    sqlite3_bind_int(stmt, 1, user->id);
-
-    char body[API_BODY_SIZE];
-
-    size_t used = 0;
-
-    int written = snprintf(
-        body,
-        sizeof(body),
-        "{\"success\":true,\"businesses\":["
-    );
-
-    if (written <= 0 || (size_t)written >= sizeof(body)) {
-        sqlite3_finalize(stmt);
-        api_error(response, 500, "Response construction failed");
-        return;
-    }
-
-    used = (size_t)written;
-
-    int first = 1;
-    int result;
-
-    while ((result = sqlite3_step(stmt)) == SQLITE_ROW) {
-        Business business = {0};
-
-        const unsigned char *name =
-            sqlite3_column_text(stmt, 2);
-
-        const unsigned char *currency =
-            sqlite3_column_text(stmt, 5);
-
-        if (name == NULL || currency == NULL) {
-            sqlite3_finalize(stmt);
-            api_error(response, 500, "Invalid business record");
-            return;
-        }
-
-        business.id = sqlite3_column_int(stmt, 0);
-        business.owner_user_id = sqlite3_column_int(stmt, 1);
-
-        snprintf(
-            business.name,
-            sizeof(business.name),
-            "%s",
-            name
-        );
-
-        business.starting_capital_minor_units =
-            sqlite3_column_int64(stmt, 3);
-
-        business.current_capital_minor_units =
-            sqlite3_column_int64(stmt, 4);
-
-        snprintf(
-            business.currency_code,
-            sizeof(business.currency_code),
-            "%s",
-            currency
-        );
-
-        business.minor_unit_digits =
-            sqlite3_column_int(stmt, 6);
-
-        if (!first) {
-            if (used + 1 >= sizeof(body)) {
-                sqlite3_finalize(stmt);
-                api_error(response, 500, "Response too large");
-                return;
-            }
-
-            body[used++] = ',';
-            body[used] = '\0';
-        }
-
-        if (!api_append_business(
-                body,
-                sizeof(body),
-                &used,
-                &business)) {
-            sqlite3_finalize(stmt);
-            api_error(response, 500, "Response too large");
-            return;
-        }
-
-        first = 0;
-    }
-
-    sqlite3_finalize(stmt);
-
-    if (result != SQLITE_DONE) {
-        api_error(response, 500, "Could not retrieve businesses");
-        return;
-    }
-
-    written = snprintf(
-        body + used,
-        sizeof(body) - used,
-        "]}"
-    );
-
-    if (written <= 0 ||
-        (size_t)written >= sizeof(body) - used) {
-        api_error(response, 500, "Response construction failed");
-        return;
-    }
-
-    api_set_response(response, 200, body);
-}
-
-
-/*
- * GET /api/businesses/{id}
- *
- * business_get() checks both business ID and owner ID.
- */
-static void handle_business_get(
-    sqlite3 *db,
-    const char *path,
-    ApiResponse *response,
-    const User *user
-) {
-    const char *id_text = path + strlen("/api/businesses/");
-
-    if (*id_text == '\0') {
-        api_error(response, 400, "Invalid business ID");
-        return;
-    }
-
-    errno = 0;
-
-    char *end = NULL;
-    long business_id = strtol(id_text, &end, 10);
-
-    if (errno == ERANGE ||
-        end == id_text ||
-        *end != '\0' ||
-        business_id <= 0 ||
-        business_id > INT_MAX) {
-        api_error(response, 400, "Invalid business ID");
-        return;
-    }
-
-    Business business = {0};
-
-    MMStatus result = business_get(
-        db,
-        user->id,
-        (int)business_id,
-        &business
-    );
-
-    if (result != MM_SUCCESS) {
-        if (result == MM_NOT_FOUND) {
-            api_error(response, 404, "Business not found");
-        } else {
-            api_error(response, 500, "Could not retrieve business");
-        }
-
-        return;
-    }
-
-    char body[2048];
-
-    size_t used = 0;
-
-    int written = snprintf(
-        body,
-        sizeof(body),
-        "{\"success\":true,\"business\":"
-    );
-
-    if (written <= 0 || (size_t)written >= sizeof(body)) {
-        api_error(response, 500, "Response construction failed");
-        return;
-    }
-
-    used = (size_t)written;
-
-    if (!api_append_business(
-            body,
-            sizeof(body),
-            &used,
-            &business)) {
-        api_error(response, 500, "Response construction failed");
-        return;
-    }
-
-    written = snprintf(
-        body + used,
-        sizeof(body) - used,
-        "}"
-    );
-
-    if (written <= 0 ||
-        (size_t)written >= sizeof(body) - used) {
-        api_error(response, 500, "Response construction failed");
-        return;
-    }
-
-    api_set_response(response, 200, body);
-}
-
-
-/*
- * Business route dispatcher.
- */
-static void handle_business_routes(
-    sqlite3 *db,
-    const ApiRequest *request,
-    ApiResponse *response
-) {
-    User user = {0};
-    char token[SESSION_TOKEN_HEX_LENGTH];
-
-    if (!get_authenticated_user(
-            db,
-            request,
-            &user,
-            token,
-            sizeof(token))) {
-        api_error(response, 401, "Authentication required");
-        return;
-    }
-
-    if (strcmp(request->path, "/api/businesses") == 0) {
-        if (strcmp(request->method, "POST") == 0) {
-            handle_business_create(db, request, response, &user);
-        } else if (strcmp(request->method, "GET") == 0) {
-            handle_business_list(db, response, &user);
-        } else {
-            api_error(response, 405, "Method not allowed");
-        }
-
-        return;
-    }
-
-    if (strncmp(
-            request->path,
-            "/api/businesses/",
-            strlen("/api/businesses/")) == 0) {
-        if (strcmp(request->method, "GET") == 0) {
-            handle_business_get(
-                db,
-                request->path,
-                response,
-                &user
-            );
-        } else {
-            api_error(response, 405, "Method not allowed");
-        }
-
-        return;
-    }
-
-    api_error(response, 404, "Business route not found");
 }

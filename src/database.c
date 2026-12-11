@@ -302,7 +302,7 @@ MMStatus database_initialize(sqlite3 *db, const char *schema_path)
         "CREATE INDEX idx_market_event_items_event "
         "ON market_event_items(event_id);";
 
-    if (version < 4) {
+        if (version < 4) {
         if (apply_migration(db, 4, migration_4) != MM_SUCCESS) {
             return MM_DATABASE_ERROR;
         }
@@ -310,8 +310,123 @@ MMStatus database_initialize(sqlite3 *db, const char *schema_path)
         version = 4;
     }
 
+    /*
+     * Version 5: Stock removal history.
+     *
+     * Records removed stock, its value, the reason,
+     * and the stock quantity before and after removal.
+     */
+    static const char migration_5[] =
+        "CREATE TABLE IF NOT EXISTS stock_removals ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "business_id INTEGER NOT NULL,"
+        "product_id INTEGER,"
+        "product_name TEXT NOT NULL,"
+        "quantity INTEGER NOT NULL CHECK(quantity > 0),"
+        "unit_cost_minor_units INTEGER NOT NULL "
+        "CHECK(unit_cost_minor_units >= 0),"
+        "value_minor_units INTEGER NOT NULL "
+        "CHECK(value_minor_units >= 0),"
+        "old_stock INTEGER NOT NULL CHECK(old_stock >= quantity),"
+        "new_stock INTEGER NOT NULL CHECK(new_stock >= 0),"
+        "reason TEXT NOT NULL "
+        "CHECK(reason IN ('DAMAGED', 'EXPIRED', 'LOST', 'OTHER')),"
+        "note TEXT NOT NULL DEFAULT '',"
+        "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "CHECK(new_stock = old_stock - quantity),"
+        "FOREIGN KEY(business_id) REFERENCES businesses(id) "
+        "ON DELETE CASCADE,"
+        "FOREIGN KEY(product_id) REFERENCES products(id) "
+        "ON DELETE SET NULL"
+        ");"
 
-    if (version > 4) {
+        "CREATE INDEX IF NOT EXISTS idx_stock_removals_business "
+        "ON stock_removals(business_id, id DESC);";
+
+    if (version < 5) {
+        if (apply_migration(db, 5, migration_5) != MM_SUCCESS) {
+            return MM_DATABASE_ERROR;
+        }
+
+        version = 5;
+    }
+
+
+    /*
+     * Version 6: Unified stock movement ledger.
+     *
+     * Supports incoming and outgoing inventory movements.
+     * Existing stock removal records are migrated without
+     * changing their IDs, quantities, values, or timestamps.
+     */
+    static const char migration_6[] =
+        "CREATE TABLE stock_movements ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "business_id INTEGER NOT NULL,"
+        "product_id INTEGER,"
+        "product_name TEXT NOT NULL,"
+        "movement_type TEXT NOT NULL "
+        "CHECK(movement_type IN ("
+        "'INITIAL', 'RESTOCK', 'REMOVAL', "
+        "'SALE', 'RETURN', 'ADJUSTMENT'"
+        ")),"
+        "direction TEXT NOT NULL "
+        "CHECK(direction IN ('IN', 'OUT')),"
+        "quantity INTEGER NOT NULL CHECK(quantity > 0),"
+        "unit_cost_minor_units INTEGER NOT NULL "
+        "CHECK(unit_cost_minor_units >= 0),"
+        "value_minor_units INTEGER NOT NULL "
+        "CHECK(value_minor_units >= 0),"
+        "old_stock INTEGER NOT NULL CHECK(old_stock >= 0),"
+        "new_stock INTEGER NOT NULL CHECK(new_stock >= 0),"
+        "reason TEXT NOT NULL DEFAULT '',"
+        "note TEXT NOT NULL DEFAULT '',"
+        "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "CHECK("
+        "(direction = 'IN' AND new_stock = old_stock + quantity)"
+        " OR "
+        "(direction = 'OUT' AND new_stock = old_stock - quantity)"
+        "),"
+        "FOREIGN KEY(business_id) REFERENCES businesses(id) "
+        "ON DELETE CASCADE,"
+        "FOREIGN KEY(product_id) REFERENCES products(id) "
+        "ON DELETE SET NULL"
+        ");"
+
+        "CREATE INDEX idx_stock_movements_business "
+        "ON stock_movements(business_id, id DESC);"
+
+        "CREATE INDEX idx_stock_movements_product "
+        "ON stock_movements(product_id, id DESC);"
+
+        /*
+         * Migrate the existing removal history.
+         * INSERT OR IGNORE prevents duplicate IDs if a record
+         * has already been copied.
+         */
+        "INSERT OR IGNORE INTO stock_movements ("
+        "id, business_id, product_id, product_name, "
+        "movement_type, direction, quantity, "
+        "unit_cost_minor_units, value_minor_units, "
+        "old_stock, new_stock, reason, note, created_at"
+        ") "
+        "SELECT "
+        "id, business_id, product_id, product_name, "
+        "'REMOVAL', 'OUT', quantity, "
+        "unit_cost_minor_units, value_minor_units, "
+        "old_stock, new_stock, reason, note, created_at "
+        "FROM stock_removals;";
+
+    if (version < 6) {
+        if (apply_migration(db, 6, migration_6) != MM_SUCCESS) {
+            return MM_DATABASE_ERROR;
+        }
+
+        version = 6;
+    }
+
+
+    if (version > 6) {
         fprintf(stderr,
                 "Database version %d is newer than this application supports.\n",
                 version);

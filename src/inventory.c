@@ -353,6 +353,168 @@ MMStatus inventory_restock_product(
     return changes == 1 ? MM_SUCCESS : MM_NOT_FOUND;
 }
 
+
+MMStatus inventory_remove_stock(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    int product_id,
+    int quantity,
+    const char *reason,
+    const char *note
+) {
+    if (db == NULL || owner_user_id <= 0 ||
+        business_id <= 0 || product_id <= 0 ||
+        quantity <= 0 || reason == NULL) {
+        return MM_INVALID_INPUT;
+    }
+
+    if (strcmp(reason, "DAMAGED") != 0 &&
+        strcmp(reason, "EXPIRED") != 0 &&
+        strcmp(reason, "LOST") != 0 &&
+        strcmp(reason, "OTHER") != 0) {
+        return MM_INVALID_INPUT;
+    }
+
+    if (note == NULL) {
+        note = "";
+    }
+
+    if (sqlite3_exec(db, "BEGIN IMMEDIATE;", NULL, NULL, NULL)
+        != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    MMStatus status = MM_DATABASE_ERROR;
+    sqlite3_stmt *stmt = NULL;
+
+    const char *select_sql =
+        "SELECT p.name, p.cost_price_minor_units, p.stock_quantity "
+        "FROM products p "
+        "JOIN businesses b ON b.id = p.business_id "
+        "WHERE p.id = ? AND p.business_id = ? "
+        "AND b.owner_user_id = ?;";
+
+    if (sqlite3_prepare_v2(
+            db, select_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        goto rollback;
+    }
+
+    sqlite3_bind_int(stmt, 1, product_id);
+    sqlite3_bind_int(stmt, 2, business_id);
+    sqlite3_bind_int(stmt, 3, owner_user_id);
+
+    int result = sqlite3_step(stmt);
+
+    if (result == SQLITE_DONE) {
+        sqlite3_finalize(stmt);
+        stmt = NULL;
+        status = MM_NOT_FOUND;
+        goto rollback;
+    }
+
+    if (result != SQLITE_ROW) {
+        goto rollback;
+    }
+
+    const unsigned char *name = sqlite3_column_text(stmt, 0);
+    int64_t unit_cost = sqlite3_column_int64(stmt, 1);
+    int old_stock = sqlite3_column_int(stmt, 2);
+
+    char product_name[MAX_NAME_LENGTH];
+
+    snprintf(
+        product_name,
+        sizeof(product_name),
+        "%s",
+        name ? (const char *)name : ""
+    );
+
+    sqlite3_finalize(stmt);
+    stmt = NULL;
+
+    if (old_stock < quantity) {
+        status = MM_INVALID_INPUT;
+        goto rollback;
+    }
+
+    if (unit_cost > 0 &&
+        (int64_t)quantity > INT64_MAX / unit_cost) {
+        status = MM_INVALID_INPUT;
+        goto rollback;
+    }
+
+    int new_stock = old_stock - quantity;
+    int64_t value = unit_cost * (int64_t)quantity;
+
+    const char *update_sql =
+        "UPDATE products SET stock_quantity = ? "
+        "WHERE id = ? AND business_id = ?;";
+
+    if (sqlite3_prepare_v2(
+            db, update_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        goto rollback;
+    }
+
+    sqlite3_bind_int(stmt, 1, new_stock);
+    sqlite3_bind_int(stmt, 2, product_id);
+    sqlite3_bind_int(stmt, 3, business_id);
+
+    if (sqlite3_step(stmt) != SQLITE_DONE ||
+        sqlite3_changes(db) != 1) {
+        goto rollback;
+    }
+
+    sqlite3_finalize(stmt);
+    stmt = NULL;
+
+    const char *insert_sql =
+        "INSERT INTO stock_removals ("
+        "business_id, product_id, product_name, quantity, "
+        "unit_cost_minor_units, value_minor_units, "
+        "old_stock, new_stock, reason, note"
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);";
+
+    if (sqlite3_prepare_v2(
+            db, insert_sql, -1, &stmt, NULL) != SQLITE_OK) {
+        goto rollback;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+    sqlite3_bind_int(stmt, 2, product_id);
+    sqlite3_bind_text(stmt, 3, product_name, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(stmt, 4, quantity);
+    sqlite3_bind_int64(stmt, 5, unit_cost);
+    sqlite3_bind_int64(stmt, 6, value);
+    sqlite3_bind_int(stmt, 7, old_stock);
+    sqlite3_bind_int(stmt, 8, new_stock);
+    sqlite3_bind_text(stmt, 9, reason, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(stmt, 10, note, -1, SQLITE_TRANSIENT);
+
+    if (sqlite3_step(stmt) != SQLITE_DONE) {
+        goto rollback;
+    }
+
+    sqlite3_finalize(stmt);
+    stmt = NULL;
+
+    if (sqlite3_exec(db, "COMMIT;", NULL, NULL, NULL) != SQLITE_OK) {
+        sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+        return MM_DATABASE_ERROR;
+    }
+
+    return MM_SUCCESS;
+
+rollback:
+    if (stmt != NULL) {
+        sqlite3_finalize(stmt);
+    }
+
+    sqlite3_exec(db, "ROLLBACK;", NULL, NULL, NULL);
+    return status;
+}
+
+
 MMStatus inventory_remove_product(
     sqlite3 *db,
     int owner_user_id,
