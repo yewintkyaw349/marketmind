@@ -1,298 +1,707 @@
-#include "inventory.h"
+
+#include "common.h"
+#include "database.h"
+#include "api.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdint.h>
 
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
-
 typedef SOCKET socket_t;
-
 #define CLOSESOCK closesocket
-#define SOCKET_IS_INVALID(s) ((s) == INVALID_SOCKET)
-
+#define SOCKET_INVALID INVALID_SOCKET
+#define SOCKET_ERROR_VALUE SOCKET_ERROR
 #else
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
-
 typedef int socket_t;
-
 #define CLOSESOCK close
-#define SOCKET_IS_INVALID(s) ((s) < 0)
-
+#define SOCKET_INVALID (-1)
+#define SOCKET_ERROR_VALUE (-1)
 #endif
 
-#define PORT 8000
-#define REQ_SIZE 32768
+#define SERVER_PORT 8000
+#define REQUEST_BUFFER_SIZE 65536
+#define MAX_FILE_SIZE (4 * 1024 * 1024)
 
-static Business biz;
+static int send_all(socket_t client, const char *data, size_t length) {
+    size_t sent = 0;
 
-static void send_all(socket_t s, const char *data) {
-    size_t left = strlen(data);
-    while (left) {
+    while (sent < length) {
 #ifdef _WIN32
-        int n = send(s, data, (int)left, 0);
+        int n = send(
+            client,
+            data + sent,
+            (int)(length - sent),
+            0
+        );
 #else
-        ssize_t n = send(s, data, left, 0);
+        ssize_t n = send(
+            client,
+            data + sent,
+            length - sent,
+            0
+        );
 #endif
-        if (n <= 0) return;
-        data += n;
-        left -= (size_t)n;
+
+        if (n <= 0) {
+            return 0;
+        }
+
+        sent += (size_t)n;
     }
-}
 
-static void reply(socket_t s, int status, const char *type, const char *body) {
-    char header[512];
-    const char *label = status == 200 ? "OK" :
-                        status == 201 ? "Created" :
-                        status == 400 ? "Bad Request" :
-                        status == 404 ? "Not Found" : "Internal Server Error";
-    snprintf(header, sizeof(header),
-        "HTTP/1.1 %d %s\r\nContent-Type: %s\r\n"
-        "Content-Length: %lu\r\nConnection: close\r\n"
-        "Access-Control-Allow-Origin: *\r\n"
-        "Access-Control-Allow-Headers: Content-Type\r\n"
-        "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n\r\n",
-        status, label, type, (unsigned long)strlen(body));
-    send_all(s, header);
-    send_all(s, body);
-}
-
-static int json_number(const char *body, const char *key, double *out) {
-    char pattern[80], *p, *end;
-    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
-    p = strstr((char *)body, pattern);
-    if (!p) return 0;
-    p = strchr(p, ':');
-    if (!p) return 0;
-    ++p;
-    while (isspace((unsigned char)*p)) ++p;
-    *out = strtod(p, &end);
-    return end != p;
-}
-
-static int json_string(const char *body, const char *key, char *out, size_t cap) {
-    char pattern[80], *p, *q;
-    size_t n;
-    snprintf(pattern, sizeof(pattern), "\"%s\"", key);
-    p = strstr((char *)body, pattern);
-    if (!p || !(p = strchr(p, ':'))) return 0;
-    ++p;
-    while (isspace((unsigned char)*p)) ++p;
-    if (*p != '"') return 0;
-    ++p;
-    q = strchr(p, '"');
-    if (!q) return 0;
-    n = (size_t)(q - p);
-    if (n == 0 || n >= cap) return 0;
-    memcpy(out, p, n);
-    out[n] = '\0';
     return 1;
 }
 
-static void send_state(socket_t s) {
-    char body[24000], item[256];
-    int i;
-    size_t used;
-    snprintf(body, sizeof(body),
-        "{\"business\":{\"name\":\"%s\",\"owner\":\"%s\","
-        "\"capital\":%.2f,\"startingCapital\":%.2f},\"products\":[",
-        biz.name, biz.owner, biz.capital, biz.starting_capital);
-    for (i = 0; i < biz.product_count; ++i) {
-        Product *p = &biz.products[i];
-        snprintf(item, sizeof(item),
-            "%s{\"id\":%d,\"name\":\"%s\",\"cost\":%.2f,"
-            "\"price\":%.2f,\"stock\":%d,\"status\":\"%s\"}",
-            i ? "," : "", p->id, p->name, p->cost_price,
-            p->selling_price, p->stock, p->stock < LOW_STOCK ? "LOW" : "OK");
-        used = strlen(body);
-        if (used + strlen(item) + 4 < sizeof(body)) strcat(body, item);
+static const char *status_text(int status) {
+    switch (status) {
+        case 200: return "OK";
+        case 201: return "Created";
+        case 204: return "No Content";
+        case 400: return "Bad Request";
+        case 401: return "Unauthorized";
+        case 403: return "Forbidden";
+        case 404: return "Not Found";
+        case 405: return "Method Not Allowed";
+        case 409: return "Conflict";
+        case 413: return "Payload Too Large";
+        case 500: return "Internal Server Error";
+        default: return "Error";
     }
-    strcat(body, "],");
-    {
-        char tail[128];
-        snprintf(tail, sizeof(tail),
-            "\"lowStockCount\":%d,\"totalStock\":",
-            count_low_stock(&biz, LOW_STOCK));
-        strcat(body, tail);
-    }
-    {
-        int total = 0;
-        char tail[80];
-        for (i = 0; i < biz.product_count; ++i) total += biz.products[i].stock;
-        snprintf(tail, sizeof(tail), "%d}", total);
-        strcat(body, tail);
-    }
-    reply(s, 200, "application/json; charset=utf-8", body);
 }
 
-static void handle_api(socket_t s, const char *method, const char *path,
-                       const char *body) {
-    double idv, unitsv, cost, price;
-    int id, result;
-    char name[ MAX_NAME ];
+static void send_response(
+    socket_t client,
+    int status,
+    const char *content_type,
+    const char *body
+) {
+    char header[1024];
 
-    if (strcmp(method, "GET") == 0 && strcmp(path, "/api/state") == 0) {
-        send_state(s); return;
-    }
-    if (strcmp(method, "POST") == 0 && strcmp(path, "/api/restock") == 0) {
-        if (!json_number(body, "id", &idv) ||
-            !json_number(body, "units", &unitsv)) {
-            reply(s, 400, "application/json", "{\"error\":\"Invalid request\"}"); return;
-        }
-        id = (int)idv;
-        result = restock(&biz, id, (int)unitsv);
-        if (result == 1) reply(s, 200, "application/json",
-            "{\"success\":true,\"message\":\"Restock completed\"}");
-        else if (result == 0) reply(s, 400, "application/json",
-            "{\"success\":false,\"error\":\"Product not found\"}");
-        else if (result == -1) reply(s, 400, "application/json",
-            "{\"success\":false,\"error\":\"Units must be greater than zero\"}");
-        else reply(s, 400, "application/json",
-            "{\"success\":false,\"error\":\"Not enough business capital\"}");
+    size_t body_length = strlen(body);
+
+    int header_length = snprintf(
+        header,
+        sizeof(header),
+        "HTTP/1.1 %d %s\r\n"
+        "Content-Type: %s\r\n"
+        "Content-Length: %zu\r\n"
+        "Connection: close\r\n"
+        "X-Content-Type-Options: nosniff\r\n"
+        "Cache-Control: no-store\r\n"
+        "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n"
+        "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
+        "Access-Control-Allow-Origin: http://localhost:8000\r\n"
+        "\r\n",
+        status,
+        status_text(status),
+        content_type,
+        body_length
+    );
+
+    if (header_length <= 0 ||
+        (size_t)header_length >= sizeof(header)) {
         return;
     }
-    if (strcmp(method, "POST") == 0 && strcmp(path, "/api/products") == 0) {
-        if (!json_string(body, "name", name, sizeof(name)) ||
-            !json_number(body, "cost", &cost) ||
-            !json_number(body, "price", &price) ||
-            !json_number(body, "stock", &unitsv)) {
-            reply(s, 400, "application/json", "{\"error\":\"Invalid product data\"}"); return;
+
+    send_all(client, header, (size_t)header_length);
+    send_all(client, body, body_length);
+}
+
+
+static int ascii_ncasecmp(
+    const char *a,
+    const char *b,
+    size_t length
+) {
+    for (size_t i = 0; i < length; i++) {
+        unsigned char ca = (unsigned char)a[i];
+        unsigned char cb = (unsigned char)b[i];
+
+        if (tolower(ca) != tolower(cb)) {
+            return tolower(ca) - tolower(cb);
         }
-        result = add_product(&biz, name, cost, price, (int)unitsv);
-        if (result > 0) reply(s, 201, "application/json", "{\"success\":true}");
-        else reply(s, 400, "application/json", "{\"error\":\"Validation failed or inventory full\"}");
-        return;
+
+        if (ca == '\0' || cb == '\0') {
+            return 0;
+        }
     }
-    if (strncmp(path, "/api/products/", 14) == 0) {
-        id = atoi(path + 14);
-        if (strcmp(method, "PUT") == 0) {
-            if (!json_string(body, "name", name, sizeof(name)) ||
-                !json_number(body, "cost", &cost) ||
-                !json_number(body, "price", &price)) {
-                reply(s, 400, "application/json", "{\"error\":\"Invalid product data\"}"); return;
+
+    return 0;
+}
+
+
+static int header_content_length(
+    const char *headers,
+    size_t *content_length
+) {
+    const char *line = strstr(headers, "\r\n");
+
+    if (line == NULL) {
+        return 0;
+    }
+
+    line += 2;
+
+    while (*line != '\0' && strncmp(line, "\r\n", 2) != 0) {
+        const char *end = strstr(line, "\r\n");
+
+        if (end == NULL) {
+            return 0;
+        }
+
+        if ((size_t)(end - line) >= 15 &&
+            ascii_ncasecmp(line, "Content-Length:", 15) == 0) {
+            char number[32];
+            size_t length = (size_t)(end - line - 15);
+
+            if (length == 0 || length >= sizeof(number)) {
+                return 0;
             }
-            result = update_product(&biz, id, name, cost, price);
-            reply(s, result == 1 ? 200 : 400, "application/json",
-                  result == 1 ? "{\"success\":true}" : "{\"error\":\"Product not found or invalid values\"}");
-            return;
+
+            memcpy(number, line + 15, length);
+            number[length] = '\0';
+
+            char *start = number;
+
+            while (isspace((unsigned char)*start)) {
+                start++;
+            }
+
+            char *tail;
+            unsigned long value = strtoul(start, &tail, 10);
+
+            while (isspace((unsigned char)*tail)) {
+                tail++;
+            }
+
+            if (*start == '\0' || *tail != '\0') {
+                return 0;
+            }
+
+            *content_length = (size_t)value;
+            return 1;
         }
-        if (strcmp(method, "DELETE") == 0) {
-            result = delete_product(&biz, id);
-            reply(s, result ? 200 : 404, "application/json",
-                  result ? "{\"success\":true}" : "{\"error\":\"Product not found\"}");
-            return;
-        }
+
+        line = end + 2;
     }
-    reply(s, 404, "application/json", "{\"error\":\"API route not found\"}");
+
+    *content_length = 0;
+    return 1;
 }
 
-static void serve_static(socket_t s, const char *path) {
-    char filename[512], body[65536];
-    FILE *fp;
-    size_t n;
-    const char *relative = path;
-    const char *type = "text/plain; charset=utf-8";
+static int receive_request(
+    socket_t client,
+    char *buffer,
+    size_t capacity
+) {
+    size_t received = 0;
+    size_t expected_body = 0;
+    size_t header_length = 0;
+    int headers_found = 0;
 
-    if (strcmp(path, "/") == 0) relative = "/index.html";
-    if (strstr(relative, "..")) {
-        reply(s, 400, "text/plain", "Bad path"); return;
-    }
-    snprintf(filename, sizeof(filename), "public%s", relative);
-    fp = fopen(filename, "rb");
-    if (!fp) { reply(s, 404, "text/plain", "File not found"); return; }
-    n = fread(body, 1, sizeof(body) - 1, fp);
-    fclose(fp);
-    body[n] = '\0';
+    memset(buffer, 0, capacity);
 
-    if (strstr(filename, ".html")) type = "text/html; charset=utf-8";
-    else if (strstr(filename, ".css")) type = "text/css; charset=utf-8";
-    else if (strstr(filename, ".js")) type = "application/javascript; charset=utf-8";
-    reply(s, 200, type, body);
-}
-
-static void handle_client(socket_t client) {
-    char req[REQ_SIZE], method[16], path[256], *headers_end, *body;
-    int got = 0;
-    size_t content_length = 0, have_body;
-    memset(req, 0, sizeof(req));
-
-    while (got < (int)sizeof(req) - 1) {
+    while (received < capacity - 1) {
 #ifdef _WIN32
-        int n = recv(client, req + got, (int)sizeof(req) - 1 - got, 0);
+        int n = recv(
+            client,
+            buffer + received,
+            (int)(capacity - 1 - received),
+            0
+        );
 #else
-        ssize_t n = recv(client, req + got, sizeof(req) - 1 - (size_t)got, 0);
+        ssize_t n = recv(
+            client,
+            buffer + received,
+            capacity - 1 - received,
+            0
+        );
 #endif
-        if (n <= 0) break;
-        got += (int)n;
-        req[got] = '\0';
-        headers_end = strstr(req, "\r\n\r\n");
-        if (headers_end) {
-            char *cl = strstr(req, "Content-Length:");
-            if (cl && cl < headers_end) content_length = (size_t)strtoul(cl + 15, NULL, 10);
-            have_body = (size_t)(req + got - (headers_end + 4));
-            if (have_body >= content_length) break;
+
+        if (n <= 0) {
+            return 0;
+        }
+
+        received += (size_t)n;
+        buffer[received] = '\0';
+
+        char *separator = strstr(buffer, "\r\n\r\n");
+
+        if (separator != NULL && !headers_found) {
+            header_length = (size_t)(separator - buffer) + 4;
+            headers_found = 1;
+
+            if (!header_content_length(buffer, &expected_body)) {
+                return 0;
+            }
+
+            if (expected_body > capacity - header_length - 1) {
+                return -1;
+            }
+        }
+
+        if (headers_found &&
+            received >= header_length + expected_body) {
+            return 1;
         }
     }
 
-    if (sscanf(req, "%15s %255s", method, path) != 2) {
-        reply(client, 400, "text/plain", "Bad request"); return;
+    return -1;
+}
+
+static int get_mime_type(
+    const char *filename,
+    char *output,
+    size_t capacity
+) {
+    const char *extension = strrchr(filename, '.');
+
+    const char *type = "application/octet-stream";
+
+    if (extension != NULL) {
+        if (strcmp(extension, ".html") == 0) {
+            type = "text/html; charset=utf-8";
+        } else if (strcmp(extension, ".css") == 0) {
+            type = "text/css; charset=utf-8";
+        } else if (strcmp(extension, ".js") == 0) {
+            type = "application/javascript; charset=utf-8";
+        } else if (strcmp(extension, ".json") == 0) {
+            type = "application/json; charset=utf-8";
+        } else if (strcmp(extension, ".png") == 0) {
+            type = "image/png";
+        } else if (strcmp(extension, ".jpg") == 0 ||
+                   strcmp(extension, ".jpeg") == 0) {
+            type = "image/jpeg";
+        } else if (strcmp(extension, ".svg") == 0) {
+            type = "image/svg+xml";
+        } else if (strcmp(extension, ".ico") == 0) {
+            type = "image/x-icon";
+        }
     }
+
+    return snprintf(output, capacity, "%s", type) > 0;
+}
+
+static void serve_static_file(
+    socket_t client,
+    const char *path
+) {
+    char filename[1024];
+    char content_type[128];
+
+    const char *relative = path;
+
+    if (strcmp(path, "/") == 0) {
+        relative = "/index.html";
+    }
+
+    /* Prevent path traversal and invalid file paths. */
+    if (strstr(relative, "..") != NULL ||
+        strchr(relative, '\\') != NULL ||
+        strchr(relative, ':') != NULL) {
+        send_response(
+            client,
+            400,
+            "text/plain",
+            "Invalid path"
+        );
+        return;
+    }
+
+    int length = snprintf(
+        filename,
+        sizeof(filename),
+        "web%s",
+        relative
+    );
+
+    if (length <= 0 || (size_t)length >= sizeof(filename)) {
+        send_response(
+            client,
+            400,
+            "text/plain",
+            "Invalid path"
+        );
+        return;
+    }
+
+    FILE *file = fopen(filename, "rb");
+
+    if (file == NULL) {
+        send_response(
+            client,
+            404,
+            "text/plain",
+            "File not found"
+        );
+        return;
+    }
+
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        send_response(client, 500, "text/plain", "File error");
+        return;
+    }
+
+    long file_size = ftell(file);
+
+    if (file_size < 0 || file_size > MAX_FILE_SIZE) {
+        fclose(file);
+        send_response(client, 413, "text/plain", "File too large");
+        return;
+    }
+
+    rewind(file);
+
+    char *content = malloc((size_t)file_size + 1);
+
+    if (content == NULL) {
+        fclose(file);
+        send_response(client, 500, "text/plain", "Memory error");
+        return;
+    }
+
+    size_t bytes_read = fread(
+        content,
+        1,
+        (size_t)file_size,
+        file
+    );
+
+    fclose(file);
+
+    if (bytes_read != (size_t)file_size) {
+        free(content);
+        send_response(client, 500, "text/plain", "File read error");
+        return;
+    }
+
+    get_mime_type(filename, content_type, sizeof(content_type));
+
+    char header[1024];
+
+    int header_length = snprintf(
+        header,
+        sizeof(header),
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: %s\r\n"
+        "Content-Length: %zu\r\n"
+        "Connection: close\r\n"
+        "X-Content-Type-Options: nosniff\r\n"
+        "\r\n",
+        content_type,
+        bytes_read
+    );
+
+    if (header_length > 0 &&
+        (size_t)header_length < sizeof(header)) {
+        send_all(client, header, (size_t)header_length);
+        send_all(client, content, bytes_read);
+    }
+
+    free(content);
+}
+
+
+static void get_authorization_header(
+    const char *headers,
+    char *output,
+    size_t output_size
+) {
+    if (headers == NULL || output == NULL || output_size == 0) {
+        return;
+    }
+
+    output[0] = '\0';
+
+    const char *line = strstr(headers, "\r\n");
+
+    if (line == NULL) {
+        return;
+    }
+
+    line += 2;
+
+    while (*line != '\0' && strncmp(line, "\r\n", 2) != 0) {
+        const char *end = strstr(line, "\r\n");
+
+        if (end == NULL) {
+            return;
+        }
+
+        const char *colon = memchr(line, ':', (size_t)(end - line));
+
+        if (colon != NULL &&
+            ascii_ncasecmp(line, "Authorization", 13) == 0 &&
+            colon == line + 13) {
+
+            const char *value = colon + 1;
+
+            while (value < end && isspace((unsigned char)*value)) {
+                value++;
+            }
+
+            size_t length = (size_t)(end - value);
+
+            while (length > 0 &&
+                   isspace((unsigned char)value[length - 1])) {
+                length--;
+            }
+
+            if (length == 0 || length >= output_size) {
+                return;
+            }
+
+            memcpy(output, value, length);
+            output[length] = '\0';
+            return;
+        }
+
+        line = end + 2;
+    }
+}
+
+
+static void handle_client(
+    socket_t client,
+    sqlite3 *db
+) {
+    char buffer[REQUEST_BUFFER_SIZE];
+
+    int result = receive_request(
+        client,
+        buffer,
+        sizeof(buffer)
+    );
+
+    if (result == -1) {
+        send_response(
+            client,
+            413,
+            "text/plain",
+            "Request too large"
+        );
+        return;
+    }
+
+    if (result == 0) {
+        send_response(
+            client,
+            400,
+            "text/plain",
+            "Invalid request"
+        );
+        return;
+    }
+
+    char method[8] = {0};
+    char path[512] = {0};
+
+    if (sscanf(buffer, "%7s %511s", method, path) != 2) {
+        send_response(
+            client,
+            400,
+            "text/plain",
+            "Invalid HTTP request line"
+        );
+        return;
+    }
+
+    /* Remove query string from the URL path. */
+    char *query = strchr(path, '?');
+
+    if (query != NULL) {
+        *query = '\0';
+    }
+
     if (strcmp(method, "OPTIONS") == 0) {
-        reply(client, 200, "text/plain", ""); return;
+        send_response(client, 204, "text/plain", "");
+        return;
     }
-    headers_end = strstr(req, "\r\n\r\n");
-    body = headers_end ? headers_end + 4 : "";
-    if (strncmp(path, "/api/", 5) == 0)
-        handle_api(client, method, path, body);
-    else if (strcmp(method, "GET") == 0)
-        serve_static(client, path);
-    else
-        reply(client, 404, "text/plain", "Not found");
+
+    if (strncmp(path, "/api/", 5) == 0) {
+        ApiRequest request = {0};
+        ApiResponse response = {0};
+
+        snprintf(
+            request.method,
+            sizeof(request.method),
+            "%s",
+            method
+        );
+
+        snprintf(
+            request.path,
+            sizeof(request.path),
+            "%s",
+            path
+        );
+
+        
+        char *separator = strstr(buffer, "\r\n\r\n");
+
+        if (separator != NULL) {
+            get_authorization_header(
+                buffer,
+                request.authorization,
+                sizeof(request.authorization)
+            );
+
+            snprintf(
+                request.body,
+                sizeof(request.body),
+                "%s",
+                separator + 4
+            );
+        }
+
+        api_handle_request(db, &request, &response);
+
+
+        send_response(
+            client,
+            response.status,
+            response.content_type,
+            response.body
+        );
+
+        return;
+    }
+
+    if (strcmp(method, "GET") == 0) {
+        serve_static_file(client, path);
+        return;
+    }
+
+    send_response(
+        client,
+        405,
+        "text/plain",
+        "Method not allowed"
+    );
 }
 
 int main(void) {
-    socket_t server, client;
-    struct sockaddr_in addr;
+    sqlite3 *db = NULL;
+    socket_t server;
+    struct sockaddr_in address;
+
 #ifdef _WIN32
     WSADATA wsa;
-    WSAStartup(MAKEWORD(2, 2), &wsa);
+
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        fprintf(stderr, "Winsock initialization failed.\n");
+        return EXIT_FAILURE;
+    }
 #endif
-    inventory_init(&biz);
+
+    printf("\n====================================\n");
+    printf("       MARKETMIND HTTP SERVER\n");
+    printf("====================================\n\n");
+
+    if (database_open(&db, DATABASE_PATH) != MM_SUCCESS) {
+        fprintf(stderr, "Database connection failed.\n");
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return EXIT_FAILURE;
+    }
+
+    if (database_initialize(db, SCHEMA_PATH) != MM_SUCCESS) {
+        fprintf(stderr, "Database initialization failed.\n");
+        database_close(&db);
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return EXIT_FAILURE;
+    }
+
     server = socket(AF_INET, SOCK_STREAM, 0);
-    if (SOCKET_IS_INVALID(server)) {
-    perror("socket");
-    return 1;
+
+    if (server == SOCKET_INVALID) {
+        fprintf(stderr, "Socket creation failed.\n");
+        database_close(&db);
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return EXIT_FAILURE;
     }
-    {
-        int yes = 1;
-        setsockopt(server, SOL_SOCKET, SO_REUSEADDR, (const char *)&yes, sizeof(yes));
+
+    int reuse = 1;
+
+    setsockopt(
+        server,
+        SOL_SOCKET,
+        SO_REUSEADDR,
+        (const char *)&reuse,
+        sizeof(reuse)
+    );
+
+    memset(&address, 0, sizeof(address));
+
+    address.sin_family = AF_INET;
+    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    address.sin_port = htons(SERVER_PORT);
+
+    if (bind(
+            server,
+            (struct sockaddr *)&address,
+            sizeof(address)
+        ) == SOCKET_ERROR_VALUE) {
+        fprintf(stderr, "Could not bind port %d.\n", SERVER_PORT);
+        CLOSESOCK(server);
+        database_close(&db);
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return EXIT_FAILURE;
     }
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    addr.sin_port = htons(PORT);
-    if (bind(server, (struct sockaddr *)&addr, sizeof(addr)) < 0 ||
-        listen(server, 10) < 0) {
-        perror("bind/listen"); CLOSESOCK(server); return 1;
+
+    if (listen(server, 10) == SOCKET_ERROR_VALUE) {
+        fprintf(stderr, "Could not start listening.\n");
+        CLOSESOCK(server);
+        database_close(&db);
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return EXIT_FAILURE;
     }
-    printf("MarketMind running at http://localhost:%d\n", PORT);
+
+    printf("[OK] Database connected.\n");
+    printf("[OK] Database migrations checked.\n");
+    printf("[OK] HTTP server listening.\n\n");
+
+    printf("Website: http://localhost:%d\n", SERVER_PORT);
+    printf("Health:  http://localhost:%d/api/health\n\n", SERVER_PORT);
     printf("Press Ctrl+C to stop the server.\n");
+
     for (;;) {
-        client = accept(server, NULL, NULL);
-        if (!SOCKET_IS_INVALID(client)) {
-    handle_client(client);
-    CLOSESOCK(client);
+        socket_t client = accept(server, NULL, NULL);
+
+        if (client == SOCKET_INVALID) {
+            continue;
+        }
+
+        handle_client(client, db);
+        CLOSESOCK(client);
     }
-    }
+
     CLOSESOCK(server);
+    database_close(&db);
+
 #ifdef _WIN32
     WSACleanup();
 #endif
-    return 0;
+
+    return EXIT_SUCCESS;
 }

@@ -214,7 +214,104 @@ MMStatus database_initialize(sqlite3 *db, const char *schema_path)
         version = 2;
     }
 
-    if (version > 2) {
+    /*
+     * Version 3: Multi-currency support.
+     *
+     * Existing businesses are assigned THB.
+     * Existing monetary values are preserved.
+     * Rename cents columns to generic minor-unit columns.
+     */
+    static const char migration_3[] =
+        "ALTER TABLE businesses "
+        "RENAME COLUMN starting_capital_cents "
+        "TO starting_capital_minor_units;"
+
+        "ALTER TABLE businesses "
+        "RENAME COLUMN current_capital_cents "
+        "TO current_capital_minor_units;"
+
+        "ALTER TABLE products "
+        "RENAME COLUMN cost_price_cents "
+        "TO cost_price_minor_units;"
+
+        "ALTER TABLE products "
+        "RENAME COLUMN selling_price_cents "
+        "TO selling_price_minor_units;"
+
+        "ALTER TABLE businesses "
+        "ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'THB' "
+        "CHECK(length(currency_code) = 3 "
+        "AND currency_code GLOB '[A-Z][A-Z][A-Z]');"
+
+        "ALTER TABLE businesses "
+        "ADD COLUMN minor_unit_digits INTEGER NOT NULL DEFAULT 2 "
+        "CHECK(minor_unit_digits BETWEEN 0 AND 3);";
+
+    if (version < 3) {
+        if (apply_migration(db, 3, migration_3) != MM_SUCCESS) {
+            return MM_DATABASE_ERROR;
+        }
+
+        version = 3;
+    }
+
+    /*
+     * Version 4: Market event history.
+     *
+     * Each market event has one parent record and one or more
+     * product snapshots. Product deletion preserves the snapshots.
+     */
+    static const char migration_4[] =
+        "CREATE TABLE market_events ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "business_id INTEGER NOT NULL,"
+        "event_type TEXT NOT NULL "
+        "CHECK(event_type IN ('INFLATION', 'SUPPLY_DISRUPTION')),"
+        "description TEXT NOT NULL,"
+        "rate_percent REAL NOT NULL "
+        "CHECK(rate_percent > 0 AND rate_percent <= 100),"
+        "products_affected INTEGER NOT NULL DEFAULT 0 "
+        "CHECK(products_affected >= 0),"
+        "units_lost INTEGER NOT NULL DEFAULT 0 "
+        "CHECK(units_lost >= 0),"
+        "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "FOREIGN KEY(business_id) REFERENCES businesses(id) "
+        "ON DELETE CASCADE"
+        ");"
+
+        "CREATE INDEX idx_market_events_business_date "
+        "ON market_events(business_id, created_at DESC);"
+
+        "CREATE TABLE market_event_items ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "event_id INTEGER NOT NULL,"
+        "product_id INTEGER,"
+        "product_name TEXT NOT NULL,"
+        "old_cost_minor_units INTEGER NOT NULL,"
+        "new_cost_minor_units INTEGER NOT NULL,"
+        "old_selling_minor_units INTEGER NOT NULL,"
+        "new_selling_minor_units INTEGER NOT NULL,"
+        "old_stock INTEGER NOT NULL,"
+        "new_stock INTEGER NOT NULL,"
+        "FOREIGN KEY(event_id) REFERENCES market_events(id) "
+        "ON DELETE CASCADE,"
+        "FOREIGN KEY(product_id) REFERENCES products(id) "
+        "ON DELETE SET NULL"
+        ");"
+
+        "CREATE INDEX idx_market_event_items_event "
+        "ON market_event_items(event_id);";
+
+    if (version < 4) {
+        if (apply_migration(db, 4, migration_4) != MM_SUCCESS) {
+            return MM_DATABASE_ERROR;
+        }
+
+        version = 4;
+    }
+
+
+    if (version > 4) {
         fprintf(stderr,
                 "Database version %d is newer than this application supports.\n",
                 version);

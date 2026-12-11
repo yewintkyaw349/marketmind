@@ -60,4 +60,4 @@ CREATE TABLE IF NOT EXISTS products (
 );
 
 -- DATABASE VERSION
-PRAGMA user_version = 1;
+

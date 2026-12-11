@@ -1,0 +1,217 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Businesses | MarketMind</title>
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        .business-page {
+            max-width: 1100px;
+            margin: 40px auto;
+            padding: 0 24px;
+        }
+
+        .business-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(280px, 0.7fr);
+            gap: 24px;
+            align-items: start;
+        }
+
+        .business-panel {
+            padding: 24px;
+            border: 1px solid #303642;
+            border-radius: 12px;
+            background: #171b24;
+        }
+
+        .business-panel h2 {
+            margin-top: 0;
+        }
+
+        .business-form {
+            display: grid;
+            gap: 16px;
+        }
+
+        .business-form label {
+            display: block;
+            margin-bottom: 7px;
+        }
+
+        .business-form input,
+        .business-form select {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 12px;
+            border: 1px solid #3b4352;
+            border-radius: 8px;
+            background: #10141c;
+            color: #fff;
+        }
+
+        .business-list {
+            display: grid;
+            gap: 14px;
+        }
+
+        .business-item {
+            padding: 16px;
+            border: 1px solid #343d4c;
+            border-radius: 10px;
+            background: #10141c;
+        }
+
+        .business-item.selected {
+            border-color: #6d9eff;
+        }
+
+        .business-item h3 {
+            margin: 0 0 8px;
+        }
+
+        .business-item p {
+            margin: 5px 0;
+            color: #b6bdc9;
+        }
+
+        .business-item button {
+            margin-top: 12px;
+        }
+
+        .business-message {
+            margin-top: 14px;
+            padding: 12px;
+            border-radius: 8px;
+            display: none;
+        }
+
+        .business-message.error {
+            display: block;
+            background: #492326;
+            color: #ffd6d6;
+        }
+
+        .business-message.success {
+            display: block;
+            background: #193b2b;
+            color: #c6f5d7;
+        }
+
+        .selected-business {
+            margin-bottom: 24px;
+            padding: 16px;
+            border: 1px solid #343d4c;
+            border-radius: 10px;
+            background: #171b24;
+        }
+
+        .business-actions {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+        }
+
+        @media (max-width: 750px) {
+            .business-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="brand">MarketMind</div>
+        <nav>
+            <a href="dashboard.html">Dashboard</a>
+            <button id="logoutButton" type="button">Logout</button>
+        </nav>
+    </header>
+
+    <main class="business-page">
+        <h1>Business Management</h1>
+        <p>Manage your businesses and choose which one you want to work with.</p>
+
+        <section class="selected-business">
+            <h2>Currently Selected Business</h2>
+            <p id="selectedBusinessDisplay">No business selected.</p>
+            <div class="business-actions">
+                <a href="inventory.html" id="inventoryLink" hidden>
+                    Open Inventory
+                </a>
+            </div>
+        </section>
+
+        <div class="business-layout">
+            <section class="business-panel">
+                <h2>Your Businesses</h2>
+                <div id="businessList" class="business-list">
+                    Loading businesses...
+                </div>
+            </section>
+
+            <section class="business-panel">
+                <h2>Create a Business</h2>
+
+                <form id="businessForm" class="business-form">
+                    <div>
+                        <label for="businessName">Business Name</label>
+                        <input
+                            id="businessName"
+                            name="name"
+                            type="text"
+                            maxlength="99"
+                            placeholder="e.g. My First Shop"
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label for="startingCapital">Starting Capital</label>
+                        <input
+                            id="startingCapital"
+                            name="startingCapital"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value="10000"
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label for="currencyCode">Business Currency</label>
+                        <select id="currencyCode" name="currency">
+                            <option value="THB">THB — Thai Baht</option>
+                            <option value="USD">USD — US Dollar</option>
+                            <option value="EUR">EUR — Euro</option>
+                            <option value="GBP">GBP — British Pound</option>
+                            <option value="NPR">NPR — Nepalese Rupee</option>
+                            <option value="JPY">JPY — Japanese Yen</option>
+                            <option value="KWD">KWD — Kuwaiti Dinar</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" id="createBusinessButton">
+                        Create Business
+                    </button>
+                </form>
+
+                <div
+                    id="businessMessage"
+                    class="business-message"
+                    role="status"
+                    aria-live="polite"
+                ></div>
+            </section>
+        </div>
+    </main>
+
+    <script type="module" src="js/auth.js"></script>
+    <script type="module" src="js/businesses.js"></script>
+</body>
+</html>

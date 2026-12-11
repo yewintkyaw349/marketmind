@@ -1,0 +1,75 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | MarketMind</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script type="module" src="/js/auth.js"></script>
+    <script type="module" src="/js/dashboard.js"></script>
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/">Market<span>Mind</span></a>
+
+        <button id="logoutButton" class="secondary-button">
+            Log out
+        </button>
+    </header>
+
+    <main class="dashboard-container">
+        <p class="eyebrow">YOUR WORKSPACE</p>
+        <h1 id="welcomeMessage">Loading dashboard...</h1>
+        <p class="muted">
+            Your MarketMind workspace is ready.
+        </p>
+
+        <section class="dashboard-grid">
+            <article class="dashboard-card">
+                <span class="card-label">ACCOUNT</span>
+                <h2>Profile</h2>
+                <p><strong>Username:</strong> <span id="usernameDisplay">—</span></p>
+                <p><strong>Email:</strong> <span id="emailDisplay">—</span></p>
+                <p><strong>User ID:</strong> <span id="userIdDisplay">—</span></p>
+            </article>
+
+            <article class="dashboard-card">
+                <span class="card-label">MODULE 01</span>
+                <h2>Business Management</h2>
+                <p>Create, manage, and select your businesses.</p>
+                <a href="businesses.html">Open Business Management →</a>
+            </article>
+
+            <article class="dashboard-card coming-soon">
+                <span class="card-label">MODULE 02</span>
+                <h2>Inventory</h2>
+                <p class="muted">Products, stock and restocking.</p>
+                <span class="status-label">Coming soon</span>
+            </article>
+
+            <article class="dashboard-card coming-soon">
+                <span class="card-label">MODULE 03</span>
+                <h2>Finance</h2>
+                <p class="muted">Revenue, costs and profitability.</p>
+                <span class="status-label">Coming soon</span>
+            </article>
+
+            <article class="dashboard-card coming-soon">
+                <span class="card-label">MODULE 04</span>
+                <h2>Simulation</h2>
+                <p class="muted">Market events and business decisions.</p>
+                <span class="status-label">Coming soon</span>
+            </article>
+
+            <article class="dashboard-card coming-soon">
+                <span class="card-label">MODULE 05</span>
+                <h2>Reports</h2>
+                <p class="muted">Business performance and analytics.</p>
+                <span class="status-label">Coming soon</span>
+            </article>
+        </section>
+    </main>
+</body>
+</html>
+

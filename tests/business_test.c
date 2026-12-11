@@ -72,12 +72,12 @@ int main(void)
 
     printf(
         "Starting Capital: %.2f\n",
-        retrieved.starting_capital_cents / 100.0
+        retrieved.starting_capital_minor_units / 100.0
     );
 
     printf(
         "Current Capital: %.2f\n",
-        retrieved.current_capital_cents / 100.0
+        retrieved.current_capital_minor_units / 100.0
     );
 
     /* Test that another user cannot access this business. */

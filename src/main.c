@@ -65,8 +65,8 @@ int main(void)
     /* 4. Insert a test business */
     const char *insert_business =
         "INSERT OR IGNORE INTO businesses "
-        "(owner_user_id, name, starting_capital_cents, "
-        "current_capital_cents) "
+        "(owner_user_id, name, starting_capital_minor_units, "
+        "current_capital_minor_units) "
         "SELECT id, ?, ?, ? FROM users WHERE email = ?;";
 
     if (sqlite3_prepare_v2(db, insert_business, -1, &stmt, NULL)
@@ -99,7 +99,7 @@ int main(void)
     /* 5. Retrieve the stored business and its owner */
     const char *select_business =
         "SELECT u.username, b.name, "
-        "b.starting_capital_cents, b.current_capital_cents "
+        "b.starting_capital_minor_units, b.current_capital_minor_units "
         "FROM businesses b "
         "JOIN users u ON b.owner_user_id = u.id "
         "WHERE u.email = ? AND b.name = ?;";

@@ -10,8 +10,8 @@ typedef struct {
     int id;
     int business_id;
     char name[MAX_NAME_LENGTH];
-    int64_t cost_price_cents;
-    int64_t selling_price_cents;
+    int64_t cost_price_minor_units;
+    int64_t selling_price_minor_units;
     int stock_quantity;
 } Product;
 
@@ -20,8 +20,8 @@ MMStatus inventory_add_product(
     int owner_user_id,
     int business_id,
     const char *name,
-    int64_t cost_price_cents,
-    int64_t selling_price_cents,
+    int64_t cost_price_minor_units,
+    int64_t selling_price_minor_units,
     int stock_quantity,
     Product *new_product
 );
@@ -48,8 +48,8 @@ MMStatus inventory_update_product(
     int owner_user_id,
     int business_id,
     int product_id,
-    int64_t cost_price_cents,
-    int64_t selling_price_cents
+    int64_t cost_price_minor_units,
+    int64_t selling_price_minor_units
 );
 
 MMStatus inventory_restock_product(
