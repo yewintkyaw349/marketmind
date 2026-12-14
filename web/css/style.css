@@ -756,3 +756,16 @@ dialog::backdrop { background: rgba(5, 6, 10, .7); backdrop-filter: blur(4px); }
 .product-card .danger-button, .product-card .primary-button { min-height: 38px; }
 .product-delete-area .danger-button { background: transparent; border-color: rgba(251, 113, 133, .45); color: var(--red); }
 .product-delete-area .danger-button:hover { background: var(--red-dim); }
+
+/* Event cards are <button>s: stack title, description and date */
+button.simulation-event-card {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+    width: 100%; min-width: 0; text-align: left;
+    color: var(--text); font: inherit; white-space: normal;
+}
+button.simulation-event-card strong { font-size: 15px; }
+button.simulation-event-card span { color: var(--text-soft); font-size: 14px; overflow-wrap: anywhere; }
+button.simulation-event-card small { font-size: 12px; }
+.simulation-event-list, .simulation-event-details, .simulation-history-layout > * { min-width: 0; }
+.simulation-event-details table, .finance-event-details table { min-width: 560px; }
+.simulation-event-details > table, .finance-event-details > table { display: block; overflow-x: auto; }
