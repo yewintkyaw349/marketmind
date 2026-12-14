@@ -1,0 +1,4 @@
+build/
+*.o
+sales_test.exe
+exports/

@@ -207,7 +207,7 @@ form .primary-button, form .danger-button, form .accent-button { margin-top: 12p
 .brand {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 0;
     margin-bottom: 26px;
     color: var(--text);
     font-size: 22px;
@@ -222,6 +222,7 @@ form .primary-button, form .danger-button, form .accent-button { margin-top: 12p
     color: #0b0d13;
     background: linear-gradient(135deg, var(--accent), #8ee0a8);
     font-size: 17px;
+    margin-right: 10px;
 }
 .brand span { color: var(--accent); }
 

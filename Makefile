@@ -56,6 +56,12 @@ finance: tests/finance_event_history_test.c \
 	src/inventory.c src/finance.c
 	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@ $(LDFLAGS) -lsqlite3 -lsodium -lm
 
+# Automatic checks for sales, refunds, CSV export and pricing simulation.
+# Uses an in-memory database, so your real data is never touched.
+test: tests/sales_test.c $(COMMON_SOURCES)
+	$(CC) $(CFLAGS) tests/sales_test.c $(COMMON_SOURCES) -o sales_test.exe $(LDLIBS)
+	./sales_test.exe
+
 run: $(TARGET)
 	./$(TARGET)
 
@@ -63,6 +69,6 @@ server: $(SERVER_TARGET)
 	./$(SERVER_TARGET)
 
 clean:
-	rm -f $(TARGET) $(SERVER_TARGET) $(TUI_TARGET) *.o src/*.o
+	rm -f $(TARGET) $(SERVER_TARGET) $(TUI_TARGET) sales_test.exe *.o src/*.o
 
 .PHONY: all run server run-tui clean
