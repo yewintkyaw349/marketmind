@@ -1003,3 +1003,12 @@ button.simulation-event-card small { font-size: 12px; }
 
 /* Inline button icons (fonts on Windows lack some arrow glyphs) */
 .btn-icon { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* SVG nav icons; phone tab bar shows icons only */
+.nav-svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 900px) {
+    .mobile-tabs { padding: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+    .mobile-tabs a { justify-content: center; padding: 11px 0; border-radius: 16px; transition: background .2s, color .2s; }
+    .mobile-tabs a .nav-svg { width: 25px; height: 25px; stroke-width: 1.8; }
+    .mobile-tabs a.active .nav-svg { stroke-width: 2.1; }
+}
