@@ -122,7 +122,7 @@ function renderDistribution(products) {
   const lp = Math.round(low / total * 100);
 
   $('stockDonut').style.background = products.length
-    ? `conic-gradient(#4ade80 0 ${hp}%, #fbbf24 ${hp}% ${hp + lp}%, #fb7185 ${hp + lp}% 100%)`
+    ? `conic-gradient(var(--green) 0 ${hp}%, var(--amber) ${hp}% ${hp + lp}%, var(--red) ${hp + lp}% 100%)`
     : '';
   $('healthyPercent').textContent = products.length ? `${hp}%` : '—';
   $('healthyCount').textContent = healthy;

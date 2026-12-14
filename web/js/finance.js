@@ -354,42 +354,16 @@ async function refreshAll() {
 
 function renderProductSelectors() {
     const calculationSelect = $("calculationProduct");
-    const disruptionSelect = $("disruptionProduct");
 
     clearElement(calculationSelect);
-    clearElement(disruptionSelect);
-
     calculationSelect.appendChild(
         createElement("option", "", "Select a product")
     );
 
-    const allProducts = createElement(
-        "option",
-        "",
-        "All products"
-    );
-
-    allProducts.value = "0";
-    disruptionSelect.appendChild(allProducts);
-
     for (const product of products) {
-        const calculationOption = createElement(
-            "option",
-            "",
-            product.name
-        );
-
-        calculationOption.value = product.id;
-        calculationSelect.appendChild(calculationOption);
-
-        const disruptionOption = createElement(
-            "option",
-            "",
-            product.name
-        );
-
-        disruptionOption.value = product.id;
-        disruptionSelect.appendChild(disruptionOption);
+        const option = createElement("option", "", product.name);
+        option.value = product.id;
+        calculationSelect.appendChild(option);
     }
 }
 
@@ -529,118 +503,6 @@ async function handleBreakEvenCalculation(event) {
         );
     } catch (error) {
         showResult("breakEvenResult", error.message, true);
-    } finally {
-        button.disabled = false;
-    }
-}
-
-// --------------------------------------------------
-// INFLATION SIMULATION
-// --------------------------------------------------
-
-async function handleInflation(event) {
-    event.preventDefault();
-
-    const rate = Number($("inflationRate").value);
-    const passToPrice = $("passInflationToPrice").checked;
-
-    if (!Number.isFinite(rate) || rate <= 0 || rate > 10000) {
-        showResult("inflationResult", "Enter an inflation rate greater than 0 and no more than 10,000%.", true);
-        return;
-    }
-
-    const confirmed = window.confirm(
-        `Apply ${rate}% inflation to all product costs?` +
-        (passToPrice
-            ? "\nSelling prices will also increase."
-            : "\nSelling prices will remain unchanged.")
-    );
-
-    if (!confirmed) return;
-
-    const button = $("inflationForm").querySelector("button");
-    button.disabled = true;
-
-    try {
-        const data = await request("/events/inflation", {
-            method: "POST",
-            body: JSON.stringify({
-                rate_percent: rate,
-                pass_to_price: passToPrice ? 1 : 0
-            })
-        });
-
-        showResult(
-            "inflationResult",
-            `Inflation applied successfully. ${data.changed_count} product(s) affected.`
-        );
-
-        await refreshAll();
-    } catch (error) {
-        showResult("inflationResult", error.message, true);
-    } finally {
-        button.disabled = false;
-    }
-}
-
-// --------------------------------------------------
-// SUPPLY DISRUPTION
-// --------------------------------------------------
-
-async function handleSupplyDisruption(event) {
-    event.preventDefault();
-
-    const productId = Number($("disruptionProduct").value);
-    const percentage = Number($("disruptionPercentage").value);
-
-    if (
-        !Number.isFinite(percentage) ||
-        percentage <= 0 ||
-        percentage > 100
-    ) {
-        showResult(
-            "disruptionResult",
-            "Enter a percentage greater than 0 and no more than 100.",
-            true
-        );
-        return;
-    }
-
-    const target = productId === 0
-        ? "all products"
-        : products.find(p => Number(p.id) === productId)?.name;
-
-    if (!target) {
-        showResult("disruptionResult", "Select a valid product.", true);
-        return;
-    }
-
-    const confirmed = window.confirm(
-        `Apply a ${percentage}% supply disruption to ${target}?\n\nThis will permanently reduce current stock.`
-    );
-
-    if (!confirmed) return;
-
-    const button = $("disruptionForm").querySelector("button");
-    button.disabled = true;
-
-    try {
-        const data = await request("/events/supply-disruption", {
-            method: "POST",
-            body: JSON.stringify({
-                product_id: productId,
-                percent_lost: percentage
-            })
-        });
-
-        showResult(
-            "disruptionResult",
-            `Supply disruption applied. ${data.units_lost} unit(s) lost.`
-        );
-
-        await refreshAll();
-    } catch (error) {
-        showResult("disruptionResult", error.message, true);
     } finally {
         button.disabled = false;
     }
@@ -858,16 +720,6 @@ $("marginCalculationForm").addEventListener(
 $("breakEvenForm").addEventListener(
     "submit",
     handleBreakEvenCalculation
-);
-
-$("inflationForm").addEventListener(
-    "submit",
-    handleInflation
-);
-
-$("disruptionForm").addEventListener(
-    "submit",
-    handleSupplyDisruption
 );
 
 // --------------------------------------------------

@@ -4,7 +4,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <meta name="theme-color" content="#0b0d13">
+    <meta name="theme-color" content="#f3efe6">
+    <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+    <script src="/js/theme.js"></script>
+    <script src="/js/select.js" defer></script>
     <title>Finance | MarketMind</title>
     <link rel="stylesheet" href="/css/style.css">
 </head>
@@ -30,7 +33,7 @@
         <div>
             <p class="eyebrow">BUSINESS MANAGEMENT</p>
             <h1>Financial Centre</h1>
-            <p class="muted">Understand your business finances, calculate profitability and simulate economic events.</p>
+            <p class="muted">Understand your business finances, calculate profitability and review market events.</p>
         </div>
 
         <div class="finance-business-selector">
@@ -169,70 +172,15 @@
         </div>
     </section>
 
-    <!-- ECONOMIC SIMULATION -->
-    <section class="finance-section">
-        <div class="finance-section-heading">
-            <div>
-                <p class="eyebrow">ECONOMIC SIMULATION</p>
-                <h2>Market Events</h2>
-                <p class="muted">Apply economic conditions to your business and observe their effects.</p>
-            </div>
-        </div>
-
-        <div class="finance-grid">
-
-            <article class="inventory-panel finance-panel">
-                <h3>Inflation</h3>
-                <p class="muted">Increase the cost prices of your products to simulate inflation.</p>
-
-                <form id="inflationForm">
-                    <label for="inflationRate">Inflation rate (%)</label>
-                    <input id="inflationRate" type="number" min="0.01" max="10000" step="any" placeholder="e.g. 5.5" required>
-
-                    <label class="finance-checkbox">
-                        <input id="passInflationToPrice" type="checkbox">
-                        Pass inflation on to selling prices
-                    </label>
-
-                    <button type="submit" class="primary-button">Apply Inflation</button>
-                </form>
-
-                <div id="inflationResult" class="finance-result" aria-live="polite">
-                    <p class="muted">No inflation event applied.</p>
-                </div>
-            </article>
-
-            <article class="inventory-panel finance-panel">
-                <h3>Supply Disruption</h3>
-                <p class="muted">Simulate a reduction in available stock due to supply problems.</p>
-
-                <form id="disruptionForm">
-                    <label for="disruptionProduct">Affected products</label>
-                    <select id="disruptionProduct">
-                        <option value="0">All products</option>
-                    </select>
-
-                    <label for="disruptionPercentage">Stock lost (%)</label>
-                    <input id="disruptionPercentage" type="number" min="0.01" max="100" step="any" placeholder="e.g. 20" required>
-
-                    <button type="submit" class="primary-button">Apply Disruption</button>
-                </form>
-
-                <div id="disruptionResult" class="finance-result" aria-live="polite">
-                    <p class="muted">No supply disruption applied.</p>
-                </div>
-            </article>
-
-        </div>
-    </section>
-
     <!-- EVENT HISTORY -->
     <section class="finance-section">
         <div class="finance-section-heading">
             <div>
-                <p class="eyebrow">BUSINESS RECORDS</p>
-                <h2>Economic Event History</h2>
+                <p class="eyebrow">EVENTS</p>
+                <h2>Market Events</h2>
+                <p class="muted">Inflation and supply disruptions you ran on the Simulation page, and the products they changed.</p>
             </div>
+            <a href="/simulation.html" class="secondary-button">Run an event</a>
         </div>
 
         <div class="inventory-panel">

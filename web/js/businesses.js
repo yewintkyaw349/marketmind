@@ -102,45 +102,75 @@ function createBusinessCard(business, selectedId) {
         card.classList.add("selected");
     }
 
+    const isSelected = Number(business.id) === Number(selectedId);
+    const money = (value) => formatMoney(
+        value,
+        business.currency_code,
+        business.minor_unit_digits
+    );
+
+    const head = document.createElement("div");
+    head.className = "business-item-head";
+
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    avatar.textContent = (business.name || "?").trim().charAt(0).toUpperCase();
+
+    const nameBlock = document.createElement("div");
+    nameBlock.className = "business-item-name";
+
     const title = document.createElement("h3");
     title.textContent = business.name;
 
-    const id = document.createElement("p");
-    id.textContent = `Business ID: ${business.id}`;
+    const meta = document.createElement("small");
+    meta.textContent = `ID ${business.id} · ${business.currency_code}`;
 
-    const capital = document.createElement("p");
-    capital.textContent =
-        `Starting Capital: ${formatMoney(
-            business.starting_capital_minor_units,
-            business.currency_code,
-            business.minor_unit_digits
-        )}`;
+    nameBlock.append(title, meta);
+    head.append(avatar, nameBlock);
 
-    const currentCapital = document.createElement("p");
-    currentCapital.textContent =
-        `Current Capital: ${formatMoney(
-            business.current_capital_minor_units,
-            business.currency_code,
-            business.minor_unit_digits
-        )}`;
+    if (isSelected) {
+        const badge = document.createElement("span");
+        badge.className = "badge green";
+        badge.textContent = "● Active";
+        head.append(badge);
+    }
 
-    const button = document.createElement("button");
+    const stats = document.createElement("div");
+    stats.className = "business-item-stats";
 
-    button.type = "button";
+    const startStat = document.createElement("div");
+    startStat.innerHTML = "<small>Starting capital</small><strong></strong>";
+    startStat.querySelector("strong").textContent =
+        money(business.starting_capital_minor_units);
 
-    button.textContent =
-        Number(business.id) === Number(selectedId)
-            ? "Selected"
-            : "Select Business";
+    const currentStat = document.createElement("div");
+    currentStat.innerHTML = "<small>Current capital</small><strong></strong>";
+    currentStat.querySelector("strong").textContent =
+        money(business.current_capital_minor_units);
 
-    button.disabled =
-        Number(business.id) === Number(selectedId);
+    stats.append(startStat, currentStat);
 
-    button.addEventListener("click", () => {
-        selectBusiness(business);
-    });
+    const actions = document.createElement("div");
+    actions.className = "business-item-actions";
 
-    card.append(title, id, capital, currentCapital, button);
+    if (isSelected) {
+        const open = document.createElement("a");
+        open.className = "secondary-button";
+        open.href = "/dashboard.html";
+        open.textContent = "Open dashboard →";
+        actions.append(open);
+    } else {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "primary-button";
+        button.textContent = "Select business";
+        button.addEventListener("click", () => {
+            selectBusiness(business);
+        });
+        actions.append(button);
+    }
+
+    card.append(head, stats, actions);
 
     return card;
 }
