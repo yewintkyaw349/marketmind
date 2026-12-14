@@ -1000,3 +1000,6 @@ button.simulation-event-card small { font-size: 12px; }
 .business-item-actions > * { flex: 1; }
 .business-form .primary-button { justify-self: stretch; }
 @media (min-width: 640px) { .business-form .primary-button { justify-self: start; } }
+
+/* Inline button icons (fonts on Windows lack some arrow glyphs) */
+.btn-icon { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
