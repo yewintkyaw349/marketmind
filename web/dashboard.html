@@ -1,78 +1,33 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Dashboard | MarketMind</title>
-    <link rel="stylesheet" href="/css/style.css">
-    <script type="module" src="/js/auth.js"></script>
-    <script type="module" src="/js/dashboard.js"></script>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f5f4fb"><title>Overview | MarketMind</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <script type="module" src="/js/auth.js"></script><script type="module" src="/js/dashboard.js"></script>
 </head>
-<body>
-    <header class="topbar">
-        <a class="brand" href="/">Market<span>Mind</span></a>
-
-        <button id="logoutButton" class="secondary-button">
-            Log out
-        </button>
-    </header>
-
-    <main class="dashboard-container">
-        <p class="eyebrow">YOUR WORKSPACE</p>
-        <h1 id="welcomeMessage">Loading dashboard...</h1>
-        <p class="muted">
-            Your MarketMind workspace is ready.
-        </p>
-
-        <section class="dashboard-grid">
-            <article class="dashboard-card">
-                <span class="card-label">ACCOUNT</span>
-                <h2>Profile</h2>
-                <p><strong>Username:</strong> <span id="usernameDisplay">—</span></p>
-                <p><strong>Email:</strong> <span id="emailDisplay">—</span></p>
-                <p><strong>User ID:</strong> <span id="userIdDisplay">—</span></p>
-            </article>
-
-            <article class="dashboard-card">
-                <span class="card-label">MODULE 01</span>
-                <h2>Business Management</h2>
-                <p>Create, manage, and select your businesses.</p>
-                <a href="businesses.html">Open Business Management</a>
-            </article>
-
-         <article class="dashboard-card">
-            <span class="card-label">MODULE 02</span>
-            <h2>Inventory</h2>
-            <p class="muted">
-                Manage products, stock and restocking.
-            </p>
-            <a href="/businesses.html">Choose a Business</a>
-        </article>
-
-            <article class="dashboard-card coming-soon">
-                <span class="card-label">MODULE 03</span>
-                <h2>Finance</h2>
-                <p class="muted">Revenue, costs and profitability.</p>
-                <a href="/finance.html">Finance</a>
-            </article>
-
-            <article class="dashboard-card coming-soon">
-                <span class="card-label">MODULE 04</span>
-                <h2>Simulation</h2>
-                <p class="muted">Market events and business decisions.</p>
-                
-                <a href="/simulation.html">Economic Simulation</a>
-            </article>
-
-            <article class="dashboard-card coming-soon">
-                <span class="card-label">MODULE 05</span>
-                <h2>Reports</h2>
-                <p>Business performance and analytics.</p>
-                <span class="status-label">coming soon</span>
-            </article>
-        </section>
-    </main>
-</body>
-</html>
-
+<body class="app-page dashboard-page">
+  <header class="topbar"><a class="brand" href="/dashboard.html">Market<span>Mind</span></a><button id="logoutButton" class="secondary-button">Log out</button></header>
+  <main class="dashboard-container">
+    <div class="dashboard-topline"><div><p class="eyebrow">YOUR BUSINESS AT A GLANCE</p><h1 id="welcomeMessage">Good to see you.</h1><p class="muted">Here's what's happening across your business today.</p></div><div class="dashboard-actions"><span class="live-pill"><i></i> Live workspace</span><a class="primary-button" href="/businesses.html">＋ Manage businesses</a></div></div>
+    <section class="dashboard-toolbar"><div class="dashboard-business"><span class="toolbar-icon">⌂</span><div><small>ACTIVE BUSINESS</small><select id="dashboardBusinessSelect" aria-label="Select active business"><option>Loading businesses…</option></select></div></div><div class="dashboard-date" id="dashboardDate">Business overview</div></section>
+    <div id="dashboardMessage" class="dashboard-message" role="status"></div>
+    <section class="dashboard-kpis" aria-label="Business metrics">
+      <article class="metric-card metric-primary"><div class="metric-top"><span>Available capital</span><span class="metric-icon">↗</span></div><strong id="metricCapital">—</strong><small>Current business capital</small><div class="metric-foot"><span class="metric-foot-dot"></span> Cash position</div></article>
+      <article class="metric-card"><div class="metric-top"><span>Inventory value</span><span class="metric-icon purple">▦</span></div><strong id="metricInventory">—</strong><small>Cost value of current stock</small><div class="metric-foot"><span class="metric-foot-dot purple-dot"></span> Stock assets</div></article>
+      <article class="metric-card"><div class="metric-top"><span>Potential gross profit</span><span class="metric-icon green">↗</span></div><strong id="metricProfit">—</strong><small>Potential profit if all stock sells</small><div class="metric-foot"><span class="metric-foot-dot green-dot"></span> Sales opportunity</div></article>
+      <article class="metric-card"><div class="metric-top"><span>Total products</span><span class="metric-icon orange">◫</span></div><strong id="metricProducts">—</strong><small id="metricStockCaption">Units currently in stock</small><div class="metric-foot"><span class="metric-foot-dot orange-dot"></span> Inventory catalogue</div></article>
+    </section>
+    <section class="dashboard-main-grid">
+      <article class="visual-card stock-chart-card"><div class="visual-heading"><div><span class="section-kicker">INVENTORY ANALYTICS</span><h2>Stock overview</h2><p>Current units across your top products</p></div><a href="/inventory.html" class="subtle-link">View inventory ↗</a></div><div class="chart-legend"><span><i class="legend-purple"></i> Units in stock</span><span id="stockChartCount">—</span></div><div id="stockChart" class="stock-chart" aria-label="Stock by product chart"><div class="chart-empty">Your product data will appear here.</div></div></article>
+      <article class="visual-card distribution-card"><div class="visual-heading"><div><span class="section-kicker">STOCK HEALTH</span><h2>Stock distribution</h2><p>Based on the 10-unit low-stock threshold</p></div></div><div class="donut-wrap"><div id="stockDonut" class="stock-donut"><div><strong id="healthyPercent">—</strong><span>Healthy stock</span></div></div></div><div class="distribution-legend"><div><i class="legend-green"></i><span>Healthy stock <small id="healthyCount">—</small></span></div><div><i class="legend-yellow"></i><span>Low stock <small id="lowCount">—</small></span></div><div><i class="legend-red"></i><span>Out of stock <small id="outCount">—</small></span></div></div></article>
+    </section>
+    <section class="dashboard-bottom-grid">
+      <article class="visual-card products-card"><div class="visual-heading"><div><span class="section-kicker">INVENTORY SNAPSHOT</span><h2>Products to keep an eye on</h2><p>Items with the lowest available stock</p></div><a href="/inventory.html" class="subtle-link">Manage stock ↗</a></div><div id="attentionList" class="attention-list"><p class="chart-empty">Loading products…</p></div></article>
+      <article class="visual-card quick-card"><div class="visual-heading"><div><span class="section-kicker">QUICK ACCESS</span><h2>Jump back in</h2><p>Tools for your day-to-day operations</p></div></div><div class="quick-links"><a href="/inventory.html"><span class="quick-icon purple">▦</span><span><strong>Inventory</strong><small>Products, stock and movements</small></span><b>↗</b></a><a href="/finance.html"><span class="quick-icon green">◒</span><span><strong>Financial centre</strong><small>Assets, margins and calculations</small></span><b>↗</b></a><a href="/simulation.html"><span class="quick-icon orange">⌁</span><span><strong>Market simulation</strong><small>Explore economic scenarios</small></span><b>↗</b></a><a href="/businesses.html"><span class="quick-icon blue">⌂</span><span><strong>Businesses</strong><small>Switch or create a business</small></span><b>↗</b></a></div></article>
+    </section>
+    <footer class="dashboard-footer"><span>MarketMind · Business intelligence workspace</span><span id="lastUpdated">Waiting for live data</span></footer>
+  </main>
+</body></html>
