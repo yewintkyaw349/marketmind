@@ -426,7 +426,75 @@ MMStatus database_initialize(sqlite3 *db, const char *schema_path)
     }
 
 
-    if (version > 6) {
+    /*
+     * Version 7: Sales transactions.
+     *
+     * One row in sales per checkout, one row in sale_items per
+     * product sold. Prices and costs are copied at the time of the
+     * sale so old sales keep their original numbers.
+     */
+    static const char migration_7[] =
+        "CREATE TABLE sales ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "business_id INTEGER NOT NULL,"
+        "subtotal_minor_units INTEGER NOT NULL "
+        "CHECK(subtotal_minor_units >= 0),"
+        "discount_minor_units INTEGER NOT NULL DEFAULT 0 "
+        "CHECK(discount_minor_units >= 0),"
+        "total_minor_units INTEGER NOT NULL "
+        "CHECK(total_minor_units >= 0),"
+        "cost_total_minor_units INTEGER NOT NULL "
+        "CHECK(cost_total_minor_units >= 0),"
+        "gross_profit_minor_units INTEGER NOT NULL,"
+        "item_count INTEGER NOT NULL CHECK(item_count > 0),"
+        "unit_count INTEGER NOT NULL CHECK(unit_count > 0),"
+        "payment_method TEXT NOT NULL "
+        "CHECK(payment_method IN ('CASH', 'CARD', 'TRANSFER', 'QR')),"
+        "status TEXT NOT NULL DEFAULT 'COMPLETED' "
+        "CHECK(status IN ('COMPLETED', 'REFUNDED')),"
+        "note TEXT NOT NULL DEFAULT '',"
+        "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "refunded_at TEXT,"
+        "FOREIGN KEY(business_id) REFERENCES businesses(id) "
+        "ON DELETE CASCADE"
+        ");"
+
+        "CREATE TABLE sale_items ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "sale_id INTEGER NOT NULL,"
+        "product_id INTEGER,"
+        "product_name TEXT NOT NULL,"
+        "quantity INTEGER NOT NULL CHECK(quantity > 0),"
+        "unit_price_minor_units INTEGER NOT NULL "
+        "CHECK(unit_price_minor_units >= 0),"
+        "unit_cost_minor_units INTEGER NOT NULL "
+        "CHECK(unit_cost_minor_units >= 0),"
+        "line_total_minor_units INTEGER NOT NULL "
+        "CHECK(line_total_minor_units >= 0),"
+        "FOREIGN KEY(sale_id) REFERENCES sales(id) "
+        "ON DELETE CASCADE,"
+        "FOREIGN KEY(product_id) REFERENCES products(id) "
+        "ON DELETE SET NULL"
+        ");"
+
+        "CREATE INDEX idx_sales_business "
+        "ON sales(business_id, id DESC);"
+
+        "CREATE INDEX idx_sale_items_sale "
+        "ON sale_items(sale_id);"
+
+        "CREATE INDEX idx_sale_items_product "
+        "ON sale_items(product_id);";
+
+    if (version < 7) {
+        if (apply_migration(db, 7, migration_7) != MM_SUCCESS) {
+            return MM_DATABASE_ERROR;
+        }
+
+        version = 7;
+    }
+
+    if (version > 7) {
         fprintf(stderr,
                 "Database version %d is newer than this application supports.\n",
                 version);

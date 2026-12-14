@@ -20,7 +20,9 @@ COMMON_SOURCES = \
     src/auth.c \
     src/business.c \
     src/inventory.c \
-    src/finance.c
+    src/finance.c \
+    src/sales.c \
+    src/simulation.c
 
 TERMINAL_SOURCES = \
     src/main.c \

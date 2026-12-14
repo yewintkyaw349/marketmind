@@ -79,13 +79,42 @@ static const char *status_text(int status) {
     }
 }
 
+static void send_response_with_filename(
+    socket_t client,
+    int status,
+    const char *content_type,
+    const char *body,
+    const char *filename
+);
+
 static void send_response(
     socket_t client,
     int status,
     const char *content_type,
     const char *body
 ) {
+    send_response_with_filename(client, status, content_type, body, NULL);
+}
+
+/* filename != NULL makes the browser download the body as a file. */
+static void send_response_with_filename(
+    socket_t client,
+    int status,
+    const char *content_type,
+    const char *body,
+    const char *filename
+) {
     char header[1024];
+    char disposition[160] = "";
+
+    if (filename != NULL && filename[0] != '\0') {
+        snprintf(
+            disposition,
+            sizeof(disposition),
+            "Content-Disposition: attachment; filename=\"%s\"\r\n",
+            filename
+        );
+    }
 
     size_t body_length = strlen(body);
 
@@ -98,6 +127,7 @@ static void send_response(
         "Connection: close\r\n"
         "X-Content-Type-Options: nosniff\r\n"
         "Cache-Control: no-store\r\n"
+        "%s"
         "Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n"
         "Access-Control-Allow-Headers: Content-Type, Authorization\r\n"
         "Access-Control-Allow-Origin: http://localhost:8000\r\n"
@@ -105,7 +135,8 @@ static void send_response(
         status,
         status_text(status),
         content_type,
-        body_length
+        body_length,
+        disposition
     );
 
     if (header_length <= 0 ||
@@ -530,8 +561,16 @@ static void handle_client(
     }
 
     if (strncmp(path, "/api/", 5) == 0) {
-        ApiRequest request = {0};
-        ApiResponse response = {0};
+        /*
+         * static: these are large (the response can hold a CSV export),
+         * so they live outside the stack. The server handles one
+         * request at a time, so sharing them is safe.
+         */
+        static ApiRequest request;
+        static ApiResponse response;
+
+        memset(&request, 0, sizeof(request));
+        memset(&response, 0, sizeof(response));
 
         snprintf(
             request.method,
@@ -568,11 +607,12 @@ static void handle_client(
         api_handle_request(db, &request, &response);
 
 
-        send_response(
+        send_response_with_filename(
             client,
             response.status,
             response.content_type,
-            response.body
+            response.body,
+            response.filename
         );
 
         return;
@@ -589,6 +629,44 @@ static void handle_client(
         "text/plain",
         "Method not allowed"
     );
+}
+
+/*
+ * Print this computer's address on the local network, so a phone
+ * on the same Wi-Fi can open the site. Connecting a UDP socket
+ * sends no data; it only makes the system pick the network card.
+ */
+static void print_lan_address(void) {
+    socket_t probe = socket(AF_INET, SOCK_DGRAM, 0);
+
+    if (probe == SOCKET_INVALID) {
+        return;
+    }
+
+    struct sockaddr_in remote;
+    memset(&remote, 0, sizeof(remote));
+    remote.sin_family = AF_INET;
+    remote.sin_port = htons(53);
+    remote.sin_addr.s_addr = htonl(0x08080808); /* 8.8.8.8 */
+
+    struct sockaddr_in local;
+    socklen_t length = sizeof(local);
+    memset(&local, 0, sizeof(local));
+
+    if (connect(probe, (struct sockaddr *)&remote, sizeof(remote)) == 0 &&
+        getsockname(probe, (struct sockaddr *)&local, &length) == 0 &&
+        local.sin_addr.s_addr != htonl(INADDR_ANY)) {
+        unsigned long ip = ntohl(local.sin_addr.s_addr);
+
+        printf("Phone:   http://%lu.%lu.%lu.%lu:%d  (same Wi-Fi)\n",
+               (ip >> 24) & 255, (ip >> 16) & 255,
+               (ip >> 8) & 255, ip & 255, SERVER_PORT);
+    } else {
+        printf("Phone:   connect to Wi-Fi, then use this computer's IP"
+               " address with port %d\n", SERVER_PORT);
+    }
+
+    CLOSESOCK(probe);
 }
 
 int main(void) {
@@ -650,7 +728,11 @@ int main(void) {
     memset(&address, 0, sizeof(address));
 
     address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    /*
+     * INADDR_ANY: accept connections from other devices too, so
+     * phones on the same Wi-Fi can open the website.
+     */
+    address.sin_addr.s_addr = htonl(INADDR_ANY);
     address.sin_port = htons(SERVER_PORT);
 
     if (bind(
@@ -682,6 +764,7 @@ int main(void) {
     printf("[OK] HTTP server listening.\n\n");
 
     printf("Website: http://localhost:%d\n", SERVER_PORT);
+    print_lan_address();
     printf("Health:  http://localhost:%d/api/health\n\n", SERVER_PORT);
     printf("Press Ctrl+C to stop the server.\n");
 

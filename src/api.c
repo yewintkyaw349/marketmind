@@ -5,6 +5,8 @@
 #include "business.h"
 #include "inventory.h"
 #include "finance.h"
+#include "sales.h"
+#include "simulation.h"
 #include <stdarg.h>
 
 #include <math.h>
@@ -2764,6 +2766,552 @@ static void handle_finance_break_even(
    BUSINESS ROUTE DISPATCHER
    ========================================================= */
 
+/* =========================================================
+   SALES, PRICING SIMULATION AND CSV EXPORT
+   These responses are built straight into response->body,
+   which is larger than the usual local buffers.
+   ========================================================= */
+
+#define API_MAX_SALES 300
+#define API_SALES_DAYS 14
+#define API_TOP_PRODUCTS 5
+
+static void api_begin_json(ApiResponse *response, size_t *used)
+{
+    response->status = 200;
+    snprintf(response->content_type, sizeof(response->content_type),
+             "%s", "application/json; charset=utf-8");
+    response->body[0] = '\0';
+    *used = 0;
+}
+
+static int api_append_sale(char *body, size_t capacity, size_t *used,
+                           const Sale *sale)
+{
+    return api_append_format(body, capacity, used,
+            "{\"id\":%d,\"business_id\":%d,"
+            "\"subtotal_minor_units\":%lld,"
+            "\"discount_minor_units\":%lld,"
+            "\"total_minor_units\":%lld,"
+            "\"cost_total_minor_units\":%lld,"
+            "\"gross_profit_minor_units\":%lld,"
+            "\"item_count\":%d,\"unit_count\":%d,"
+            "\"payment_method\":\"%s\",\"status\":\"%s\","
+            "\"created_at\":\"%s\",\"note\":\"",
+            sale->id, sale->business_id,
+            (long long)sale->subtotal_minor_units,
+            (long long)sale->discount_minor_units,
+            (long long)sale->total_minor_units,
+            (long long)sale->cost_total_minor_units,
+            (long long)sale->gross_profit_minor_units,
+            sale->item_count, sale->unit_count,
+            sale->payment_method, sale->status, sale->created_at) &&
+        json_append_escaped(body, capacity, used, sale->note) &&
+        api_append_format(body, capacity, used, "\"}");
+}
+
+static void api_sales_status_error(ApiResponse *response, MMStatus status,
+                                   const char *invalid_message)
+{
+    if (status == MM_NOT_FOUND) {
+        api_error(response, 404, "Business, sale or product not found");
+    } else if (status == MM_INVALID_INPUT) {
+        api_error(response, 400, invalid_message);
+    } else {
+        api_error(response, 500, "Database error");
+    }
+}
+
+/*
+ * POST /api/businesses/{id}/sales
+ * {"items":[{"product_id":1,"quantity":2}],
+ *  "discount_minor_units":0,"payment_method":"CASH","note":""}
+ */
+static void handle_sale_create(sqlite3 *db, const ApiRequest *request,
+                               ApiResponse *response, const User *user,
+                               int business_id)
+{
+    SaleLineInput lines[SALES_MAX_LINES];
+    size_t line_count = 0;
+
+    const char *items = strstr(request->body, "\"items\"");
+    const char *position = items != NULL ? strchr(items, '[') : NULL;
+
+    if (position == NULL) {
+        api_error(response, 400, "The sale needs at least one product");
+        return;
+    }
+
+    /* Read each {...} object inside the items array. */
+    while (position != NULL && *position != '\0' && *position != ']') {
+        const char *open = strpbrk(position, "{]");
+
+        if (open == NULL || *open == ']') {
+            break;
+        }
+
+        const char *close = strchr(open, '}');
+
+        if (close == NULL || (size_t)(close - open) >= 256 ||
+            line_count >= SALES_MAX_LINES) {
+            api_error(response, 400, "Invalid sale items");
+            return;
+        }
+
+        char object[256];
+        memcpy(object, open, (size_t)(close - open + 1));
+        object[close - open + 1] = '\0';
+
+        int64_t product_id = 0;
+        int64_t quantity = 0;
+
+        if (!json_get_int64(object, "product_id", &product_id) ||
+            !json_get_int64(object, "quantity", &quantity) ||
+            product_id <= 0 || product_id > INT_MAX ||
+            quantity <= 0 || quantity > INT_MAX) {
+            api_error(response, 400, "Invalid product or quantity");
+            return;
+        }
+
+        lines[line_count].product_id = (int)product_id;
+        lines[line_count].quantity = (int)quantity;
+        line_count++;
+
+        position = close + 1;
+    }
+
+    if (line_count == 0) {
+        api_error(response, 400, "The sale needs at least one product");
+        return;
+    }
+
+    int64_t discount = 0;
+
+    if (strstr(request->body, "\"discount_minor_units\"") != NULL &&
+        !json_get_int64(request->body, "discount_minor_units", &discount)) {
+        api_error(response, 400, "Invalid discount");
+        return;
+    }
+
+    char payment[SALES_PAYMENT_LENGTH] = "CASH";
+
+    if (strstr(request->body, "\"payment_method\"") != NULL &&
+        !json_get_string(request->body, "payment_method",
+                         payment, sizeof(payment))) {
+        api_error(response, 400, "Invalid payment method");
+        return;
+    }
+
+    char note[SALES_NOTE_LENGTH] = "";
+
+    if (strstr(request->body, "\"note\"") != NULL &&
+        !json_get_string(request->body, "note", note, sizeof(note))) {
+        api_error(response, 400, "Note is too long");
+        return;
+    }
+
+    Sale sale;
+    MMStatus status = sales_create(db, user->id, business_id, lines,
+                                   line_count, discount, payment, note,
+                                   &sale);
+
+    if (status != MM_SUCCESS) {
+        api_sales_status_error(response, status,
+            "Not enough stock, duplicate product, or invalid discount");
+        return;
+    }
+
+    size_t used = 0;
+    api_begin_json(response, &used);
+
+    if (!api_append_format(response->body, sizeof(response->body), &used,
+                           "{\"success\":true,\"sale\":") ||
+        !api_append_sale(response->body, sizeof(response->body), &used,
+                         &sale) ||
+        !api_append_format(response->body, sizeof(response->body), &used,
+                           "}")) {
+        api_error(response, 500, "Response construction failed");
+        return;
+    }
+
+    response->status = 201;
+}
+
+/* GET /api/businesses/{id}/sales */
+static void handle_sale_list(sqlite3 *db, ApiResponse *response,
+                             const User *user, int business_id)
+{
+    static Sale sales[API_MAX_SALES];
+    size_t count = 0;
+
+    MMStatus status = sales_list(db, user->id, business_id, sales,
+                                 API_MAX_SALES, &count);
+
+    if (status != MM_SUCCESS) {
+        api_sales_status_error(response, status, "Invalid request");
+        return;
+    }
+
+    size_t used = 0;
+    api_begin_json(response, &used);
+    char *body = response->body;
+    size_t capacity = sizeof(response->body);
+
+    int ok = api_append_format(body, capacity, &used,
+                               "{\"success\":true,\"sales\":[");
+
+    for (size_t i = 0; ok && i < count; i++) {
+        ok = (i == 0 || api_append_format(body, capacity, &used, ",")) &&
+             api_append_sale(body, capacity, &used, &sales[i]);
+    }
+
+    if (!ok || !api_append_format(body, capacity, &used, "]}")) {
+        api_error(response, 500, "Response too large");
+    }
+}
+
+/* GET /api/businesses/{id}/sales/{sale_id} */
+static void handle_sale_get(sqlite3 *db, ApiResponse *response,
+                            const User *user, int business_id, int sale_id)
+{
+    Sale sale;
+    SaleItem items[SALES_MAX_LINES];
+    size_t count = 0;
+
+    MMStatus status = sales_get(db, user->id, business_id, sale_id, &sale);
+
+    if (status == MM_SUCCESS) {
+        status = sales_get_items(db, user->id, business_id, sale_id,
+                                 items, SALES_MAX_LINES, &count);
+    }
+
+    if (status != MM_SUCCESS) {
+        api_sales_status_error(response, status, "Invalid sale");
+        return;
+    }
+
+    size_t used = 0;
+    api_begin_json(response, &used);
+    char *body = response->body;
+    size_t capacity = sizeof(response->body);
+
+    int ok = api_append_format(body, capacity, &used,
+                               "{\"success\":true,\"sale\":") &&
+             api_append_sale(body, capacity, &used, &sale) &&
+             api_append_format(body, capacity, &used, ",\"items\":[");
+
+    for (size_t i = 0; ok && i < count; i++) {
+        ok = (i == 0 || api_append_format(body, capacity, &used, ",")) &&
+             api_append_format(body, capacity, &used,
+                 "{\"product_id\":%d,\"quantity\":%d,"
+                 "\"unit_price_minor_units\":%lld,"
+                 "\"unit_cost_minor_units\":%lld,"
+                 "\"line_total_minor_units\":%lld,\"product_name\":\"",
+                 items[i].product_id, items[i].quantity,
+                 (long long)items[i].unit_price_minor_units,
+                 (long long)items[i].unit_cost_minor_units,
+                 (long long)items[i].line_total_minor_units) &&
+             json_append_escaped(body, capacity, &used,
+                                 items[i].product_name) &&
+             api_append_format(body, capacity, &used, "\"}");
+    }
+
+    if (!ok || !api_append_format(body, capacity, &used, "]}")) {
+        api_error(response, 500, "Response too large");
+    }
+}
+
+/* POST /api/businesses/{id}/sales/{sale_id}/refund */
+static void handle_sale_refund(sqlite3 *db, ApiResponse *response,
+                               const User *user, int business_id,
+                               int sale_id)
+{
+    MMStatus status = sales_refund(db, user->id, business_id, sale_id);
+
+    if (status != MM_SUCCESS) {
+        api_sales_status_error(response, status,
+            "Sale already refunded, or capital is too low to refund it");
+        return;
+    }
+
+    api_set_response(response, 200,
+        "{\"success\":true,\"message\":\"Sale refunded\"}");
+}
+
+/* GET /api/businesses/{id}/sales/summary */
+static void handle_sales_summary(sqlite3 *db, ApiResponse *response,
+                                 const User *user, int business_id)
+{
+    SalesSummary summary;
+    DailySales daily[API_SALES_DAYS];
+    TopProduct top[API_TOP_PRODUCTS];
+    size_t daily_count = 0;
+    size_t top_count = 0;
+
+    MMStatus status = sales_get_summary(db, user->id, business_id,
+                                        &summary);
+
+    if (status == MM_SUCCESS) {
+        status = sales_get_daily(db, user->id, business_id,
+                                 API_SALES_DAYS, daily, API_SALES_DAYS,
+                                 &daily_count);
+    }
+
+    if (status == MM_SUCCESS) {
+        status = sales_get_top_products(db, user->id, business_id, top,
+                                        API_TOP_PRODUCTS, &top_count);
+    }
+
+    if (status != MM_SUCCESS) {
+        api_sales_status_error(response, status, "Invalid request");
+        return;
+    }
+
+    size_t used = 0;
+    api_begin_json(response, &used);
+    char *body = response->body;
+    size_t capacity = sizeof(response->body);
+
+    int ok = api_append_format(body, capacity, &used,
+        "{\"success\":true,\"summary\":{"
+        "\"today_revenue_minor_units\":%lld,"
+        "\"today_profit_minor_units\":%lld,"
+        "\"today_transactions\":%d,\"today_units\":%d,"
+        "\"total_revenue_minor_units\":%lld,"
+        "\"total_cost_minor_units\":%lld,"
+        "\"total_profit_minor_units\":%lld,"
+        "\"total_transactions\":%d,\"total_units\":%d,"
+        "\"refunded_transactions\":%d},\"daily\":[",
+        (long long)summary.today_revenue_minor_units,
+        (long long)summary.today_profit_minor_units,
+        summary.today_transactions, summary.today_units,
+        (long long)summary.total_revenue_minor_units,
+        (long long)summary.total_cost_minor_units,
+        (long long)summary.total_profit_minor_units,
+        summary.total_transactions, summary.total_units,
+        summary.refunded_transactions);
+
+    for (size_t i = 0; ok && i < daily_count; i++) {
+        ok = api_append_format(body, capacity, &used,
+            "%s{\"date\":\"%s\",\"revenue_minor_units\":%lld,"
+            "\"profit_minor_units\":%lld,\"transactions\":%d,"
+            "\"units\":%d}",
+            i == 0 ? "" : ",", daily[i].date,
+            (long long)daily[i].revenue_minor_units,
+            (long long)daily[i].profit_minor_units,
+            daily[i].transactions, daily[i].units);
+    }
+
+    ok = ok && api_append_format(body, capacity, &used,
+                                 "],\"top_products\":[");
+
+    for (size_t i = 0; ok && i < top_count; i++) {
+        ok = api_append_format(body, capacity, &used,
+                 "%s{\"product_id\":%d,\"units\":%d,"
+                 "\"revenue_minor_units\":%lld,"
+                 "\"profit_minor_units\":%lld,\"product_name\":\"",
+                 i == 0 ? "" : ",", top[i].product_id, top[i].units,
+                 (long long)top[i].revenue_minor_units,
+                 (long long)top[i].profit_minor_units) &&
+             json_append_escaped(body, capacity, &used,
+                                 top[i].product_name) &&
+             api_append_format(body, capacity, &used, "\"}");
+    }
+
+    if (!ok || !api_append_format(body, capacity, &used, "]}")) {
+        api_error(response, 500, "Response too large");
+    }
+}
+
+/*
+ * POST /api/businesses/{id}/simulation/pricing
+ * {"product_id":1,"base_demand":0,"elasticity":1.5,
+ *  "custom_price_minor_units":0}
+ */
+static void handle_pricing_simulation(sqlite3 *db,
+                                      const ApiRequest *request,
+                                      ApiResponse *response,
+                                      const User *user, int business_id)
+{
+    int64_t product_id = 0;
+    int64_t base_demand = 0;
+    int64_t custom_price = 0;
+    double elasticity = SIM_DEFAULT_ELASTICITY;
+
+    if (!json_get_int64(request->body, "product_id", &product_id) ||
+        product_id <= 0 || product_id > INT_MAX) {
+        api_error(response, 400, "Choose a product");
+        return;
+    }
+
+    if (strstr(request->body, "\"base_demand\"") != NULL &&
+        (!json_get_int64(request->body, "base_demand", &base_demand) ||
+         base_demand > 1000000)) {
+        api_error(response, 400, "Invalid base demand");
+        return;
+    }
+
+    if (strstr(request->body, "\"elasticity\"") != NULL &&
+        !json_get_double(request->body, "elasticity", &elasticity)) {
+        api_error(response, 400, "Invalid elasticity");
+        return;
+    }
+
+    if (strstr(request->body, "\"custom_price_minor_units\"") != NULL &&
+        !json_get_int64(request->body, "custom_price_minor_units",
+                        &custom_price)) {
+        api_error(response, 400, "Invalid custom price");
+        return;
+    }
+
+    PricingSimulation sim;
+    MMStatus status = simulation_pricing(db, user->id, business_id,
+                                         (int)product_id, (int)base_demand,
+                                         elasticity, custom_price, &sim);
+
+    if (status != MM_SUCCESS) {
+        api_sales_status_error(response, status,
+                               "Elasticity must be between 0 and 10");
+        return;
+    }
+
+    size_t used = 0;
+    api_begin_json(response, &used);
+    char *body = response->body;
+    size_t capacity = sizeof(response->body);
+
+    int ok = api_append_format(body, capacity, &used,
+                 "{\"success\":true,\"product\":") &&
+             api_append_product(body, capacity, &used, &sim.product) &&
+             api_append_format(body, capacity, &used,
+                 ",\"base_demand\":%d,\"elasticity\":%.2f,"
+                 "\"best_index\":%zu,\"demand_source\":\"%s\","
+                 "\"strategies\":[",
+                 sim.base_demand, sim.elasticity, sim.best_index,
+                 sim.demand_source);
+
+    for (size_t i = 0; ok && i < sim.count; i++) {
+        const StrategyResult *r = &sim.results[i];
+        ok = api_append_format(body, capacity, &used,
+            "%s{\"label\":\"%s\",\"price_minor_units\":%lld,"
+            "\"demand\":%d,\"units_sold\":%d,\"shortage\":%d,"
+            "\"surplus\":%d,\"revenue_minor_units\":%lld,"
+            "\"cost_minor_units\":%lld,\"profit_minor_units\":%lld,"
+            "\"margin_percent\":%.2f}",
+            i == 0 ? "" : ",", r->label,
+            (long long)r->price_minor_units, r->demand, r->units_sold,
+            r->shortage, r->surplus, (long long)r->revenue_minor_units,
+            (long long)r->cost_minor_units,
+            (long long)r->profit_minor_units, r->margin_percent);
+    }
+
+    if (!ok || !api_append_format(body, capacity, &used, "]}")) {
+        api_error(response, 500, "Response too large");
+    }
+}
+
+/* GET /api/businesses/{id}/export/sales.csv and /export/products.csv */
+static void handle_csv_export(sqlite3 *db, ApiResponse *response,
+                              const User *user, int business_id,
+                              int products)
+{
+    MMStatus status = products
+        ? sales_export_products_csv(db, user->id, business_id,
+                                    response->body, sizeof(response->body))
+        : sales_export_csv(db, user->id, business_id,
+                           response->body, sizeof(response->body));
+
+    if (status != MM_SUCCESS) {
+        if (status == MM_ERROR) {
+            api_error(response, 413, "Export is too large");
+        } else {
+            api_sales_status_error(response, status, "Invalid request");
+        }
+        return;
+    }
+
+    response->status = 200;
+    snprintf(response->content_type, sizeof(response->content_type),
+             "%s", "text/csv; charset=utf-8");
+    snprintf(response->filename, sizeof(response->filename),
+             "marketmind_%s_business%d.csv",
+             products ? "products" : "sales", business_id);
+}
+
+/*
+ * Routes under /api/businesses/{id} added for sales, pricing
+ * simulation and export. Returns 1 if the route was handled.
+ */
+static int handle_sales_routes(sqlite3 *db, const ApiRequest *request,
+                               ApiResponse *response, const User *user,
+                               int business_id, const char *position)
+{
+    int is_get = strcmp(request->method, "GET") == 0;
+    int is_post = strcmp(request->method, "POST") == 0;
+
+    if (strcmp(position, "/sales") == 0) {
+        if (is_post) {
+            handle_sale_create(db, request, response, user, business_id);
+        } else if (is_get) {
+            handle_sale_list(db, response, user, business_id);
+        } else {
+            api_error(response, 405, "Method not allowed");
+        }
+        return 1;
+    }
+
+    if (strcmp(position, "/sales/summary") == 0) {
+        if (is_get) {
+            handle_sales_summary(db, response, user, business_id);
+        } else {
+            api_error(response, 405, "Method not allowed");
+        }
+        return 1;
+    }
+
+    if (strncmp(position, "/sales/", 7) == 0) {
+        const char *after = NULL;
+        int sale_id = 0;
+
+        if (!api_parse_path_id(position + 7, &after, &sale_id)) {
+            api_error(response, 400, "Invalid sale ID");
+            return 1;
+        }
+
+        if (*after == '\0' && is_get) {
+            handle_sale_get(db, response, user, business_id, sale_id);
+        } else if (strcmp(after, "/refund") == 0 && is_post) {
+            handle_sale_refund(db, response, user, business_id, sale_id);
+        } else {
+            api_error(response, 404, "Sales route not found");
+        }
+        return 1;
+    }
+
+    if (strcmp(position, "/simulation/pricing") == 0) {
+        if (is_post) {
+            handle_pricing_simulation(db, request, response, user,
+                                      business_id);
+        } else {
+            api_error(response, 405, "Method not allowed");
+        }
+        return 1;
+    }
+
+    if (strcmp(position, "/export/sales.csv") == 0 ||
+        strcmp(position, "/export/products.csv") == 0) {
+        if (is_get) {
+            handle_csv_export(db, response, user, business_id,
+                              strcmp(position, "/export/products.csv") == 0);
+        } else {
+            api_error(response, 405, "Method not allowed");
+        }
+        return 1;
+    }
+
+    return 0;
+}
+
 static void handle_business_routes(
     sqlite3 *db,
     const ApiRequest *request,
@@ -2815,6 +3363,17 @@ static void handle_business_routes(
             &position,
             &business_id)) {
         api_error(response, 400, "Invalid business ID");
+        return;
+    }
+
+    /* Sales, pricing simulation and CSV export. */
+    if (handle_sales_routes(
+            db,
+            request,
+            response,
+            &user,
+            business_id,
+            position)) {
         return;
     }
 

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#0b0d13">
+    <title>Sales | MarketMind</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script type="module" src="/js/auth.js"></script>
+    <script type="module" src="/js/sales.js"></script>
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/dashboard.html">Market<span>Mind</span></a>
+        <button id="logoutButton" class="secondary-button">Log out</button>
+    </header>
+
+    <main class="inventory-container">
+        <div class="page-head">
+            <div>
+                <p class="eyebrow">Point of sale</p>
+                <h1>Sales</h1>
+                <p class="muted">Pick products, check out, and every sale updates stock and cash automatically.</p>
+            </div>
+            <div class="page-actions">
+                <button id="exportSales" class="secondary-button" type="button">⇩ Sales CSV</button>
+                <button id="exportProducts" class="secondary-button" type="button">⇩ Products CSV</button>
+            </div>
+        </div>
+
+        <section class="dashboard-toolbar">
+            <div class="dashboard-business">
+                <span class="toolbar-icon">◎</span>
+                <div>
+                    <small>ACTIVE BUSINESS</small>
+                    <select id="businessSelect" aria-label="Select active business"><option>Loading…</option></select>
+                </div>
+            </div>
+            <div class="dashboard-date" id="cashBalance">Cash —</div>
+        </section>
+
+        <div id="salesMessage" class="message" role="status"></div>
+
+        <section class="kpi-grid">
+            <article class="kpi hero"><span class="card-label">Today's revenue</span><strong id="kpiRevenue">—</strong><small id="kpiRevenueSub">—</small></article>
+            <article class="kpi"><span class="card-label">Transactions today</span><strong id="kpiTransactions">—</strong><small id="kpiUnits">—</small></article>
+            <article class="kpi"><span class="card-label">Average sale</span><strong id="kpiAverage">—</strong><small>All completed sales</small></article>
+            <article class="kpi"><span class="card-label">Refunds</span><strong id="kpiRefunds">—</strong><small>Sales returned</small></article>
+        </section>
+
+        <section class="pos-layout">
+            <article class="panel">
+                <div class="section-heading">
+                    <div>
+                        <span class="section-kicker">Step 1</span>
+                        <h2>Choose products</h2>
+                        <p>Tap a product to add it to the cart.</p>
+                    </div>
+                </div>
+                <input id="productSearch" type="search" placeholder="Search products…" aria-label="Search products">
+                <div style="height:12px"></div>
+                <div id="productPicker" class="product-picker"><p class="chart-empty">Loading products…</p></div>
+            </article>
+
+            <article class="panel cart-card">
+                <div class="section-heading">
+                    <div>
+                        <span class="section-kicker">Step 2</span>
+                        <h2>Cart</h2>
+                    </div>
+                    <button id="clearCart" class="mini-btn" type="button">Clear</button>
+                </div>
+                <div id="cartLines" class="cart-lines"></div>
+
+                <label for="discount">Discount (<span id="currencyLabel">THB</span>)</label>
+                <input id="discount" type="number" min="0" step="0.01" value="0" inputmode="decimal">
+
+                <label>Payment method</label>
+                <div class="pay-methods" id="payMethods">
+                    <button type="button" data-method="CASH" class="active">Cash</button>
+                    <button type="button" data-method="CARD">Card</button>
+                    <button type="button" data-method="TRANSFER">Transfer</button>
+                    <button type="button" data-method="QR">QR</button>
+                </div>
+
+                <label for="note">Note (optional)</label>
+                <input id="note" type="text" maxlength="190" placeholder="e.g. walk-in customer">
+
+                <div class="cart-totals">
+                    <div><span>Subtotal</span><span id="subtotal">—</span></div>
+                    <div><span>Discount</span><span id="discountShown">—</span></div>
+                    <div><span>Estimated profit</span><span id="profitShown">—</span></div>
+                    <div class="grand"><span>Total</span><span id="total">—</span></div>
+                </div>
+                <button id="checkoutButton" class="primary-button checkout" type="button" disabled>Complete sale</button>
+            </article>
+        </section>
+
+        <section class="panel" style="margin-top:18px">
+            <div class="section-heading">
+                <div>
+                    <span class="section-kicker">History</span>
+                    <h2>Transactions</h2>
+                    <p>Open a sale to see its items or refund it.</p>
+                </div>
+                <div class="chip-row" id="statusFilter">
+                    <button class="chip active" data-status="ALL" type="button">All</button>
+                    <button class="chip" data-status="COMPLETED" type="button">Completed</button>
+                    <button class="chip" data-status="REFUNDED" type="button">Refunded</button>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Sale</th><th>Date</th><th class="num">Units</th><th>Payment</th><th class="num">Total</th><th class="num">Profit</th><th>Status</th><th></th></tr></thead>
+                    <tbody id="salesTable"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
+                </table>
+            </div>
+        </section>
+
+        <dialog id="saleDialog">
+            <h2 id="saleDialogTitle">Sale</h2>
+            <p class="muted" id="saleDialogMeta"></p>
+            <div class="receipt" id="saleDialogItems"></div>
+            <div class="dialog-actions">
+                <button class="danger-button" id="refundButton" type="button">Refund sale</button>
+                <button class="secondary-button" id="closeDialog" type="button">Close</button>
+            </div>
+        </dialog>
+    </main>
+</body>
+</html>

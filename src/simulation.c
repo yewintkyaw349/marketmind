@@ -1,218 +1,211 @@
+/*
+ * simulation.c - Pricing simulation (demand and strategy comparison)
+ * Module owner: Arisara Vanit-anunchai (69070503453)
+ *
+ * Rebuilt from the original prototype so it uses the real
+ * Product structure and database. Money is kept in minor units
+ * (for example satang), so there are no rounding errors.
+ */
+
+#include "simulation.h"
+#include "sales.h"
+
 #include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <limits.h>
 
-typedef struct {
-    int    id;
-    char   name[50];
-    double cost_price;      /* what you pay per unit   */
-    double selling_price;   /* what the customer pays  */
-    int    stock;           /* units on hand           */
-    int    units_sold;      /* sold in the last run    */
-} Product;
-
-typedef struct {
-    double price;
-    int    demand;      /* estimated demand at this price */
-    int    units_sold;  /* min(demand, stock)             */
-    double revenue;
-    double cost;
-    double profit;
-} StrategyResult;
-
-
-int estimate_demand(int base_demand, double base_price,double new_price, double elasticity);
-int simulate_product(Product *p, int demand);
-double calc_revenue(const Product *p);
-double calc_cost(const Product *p);
-double calc_profit(const Product *p);
-StrategyResult evaluate_strategy(const Product *p, double price, int base_demand, double elasticity);
-
-void compare_strategies(void);
-static void print_table(const StrategyResult r[], int n);
-int best_strategy(const StrategyResult results[], int n);
-
-int stock = 120;
-int units_sold= 0;
-double base_price = 8.00, cost = 4.00, elasticity = 1.5;
-int base_demand	= 150,new_demand;
-
-
-int main(void){
-    
-    //Product coffee = {1, "Coffee Beans", 4.50, base_price, stock, units_sold};
-    //StrategyResult r = evaluate_strategy(&coffee, new_price, base_demand, elasticity);
-
-    compare_strategies();
-    return 0;
-}
-
-/*int main(){
-    double base_price = 8.00, new_price = 10.00, elasticity = 1.5;
-    int base_demand	= 150,new_demand;
-    Product coffee = {1, "Coffee Beans", 4.50, base_price, stock, units_sold};
-    StrategyResult r = evaluate_strategy(&coffee, new_price, base_demand, elasticity);
-
-    printf("price=%.2f demand=%d sold=%d revenue=%.2f cost=%.2f profit=%.2f\n",
-       r.price, r.demand, r.units_sold, r.revenue, r.cost, r.profit); 
-    new_demand = estimate_demand(base_demand, base_price, new_price, elasticity);
-    Product coffee = {1, "Coffee Beans", 4.50, base_price, stock, units_sold};
-    int sold = simulate_product(&coffee, new_demand);
-    printf("%d %d\n",new_demand,sold);
-    //printf("sold=%d stock=%d\n", sold, coffee.stock);
-    printf("sold=%d stock=%d profit=%.2f\n", sold, coffee.stock, calc_profit(&coffee));
-    return 0;
-}*/
-
-int estimate_demand(int base_demand, double base_price,
-                    double new_price, double elasticity)
+int estimate_demand(
+    int base_demand,
+    int64_t base_price,
+    int64_t new_price,
+    double elasticity
+)
 {
-    if (base_demand < 0 || base_price <= 0 || new_price <= 0 || elasticity < 0)
+    if (base_demand < 0 || base_price <= 0 || new_price <= 0 ||
+        elasticity < 0) {
         return -1;
-    double v = base_demand * (1.0 - elasticity * (new_price - base_price) / base_price);
-    if (v < 0) v = 0;
-    return (int)(v + 0.5);
+    }
+
+    double change = (double)(new_price - base_price) / (double)base_price;
+    double value = base_demand * (1.0 - elasticity * change);
+
+    if (value < 0) {
+        value = 0;
+    }
+
+    if (value > INT_MAX) {
+        value = INT_MAX;
+    }
+
+    return (int)(value + 0.5);
 }
 
-int simulate_product(Product *p, int demand)
+StrategyResult evaluate_strategy(
+    const Product *p,
+    const char *label,
+    int64_t price,
+    int base_demand,
+    double elasticity
+)
 {
-    if (p == NULL || demand < 0)
-        return -1;                       /* invalid input */
+    StrategyResult r;
+    memset(&r, 0, sizeof(r));
 
-    int sold = (demand < p->stock) ? demand : p->stock;   /* min(demand, stock) */
+    snprintf(r.label, sizeof(r.label), "%s", label != NULL ? label : "");
+    r.price_minor_units = price;
 
-    p->stock     -= sold;                /* use up the stock  */
-    p->units_sold = sold;                /* remember the sale */
-    return sold;
-}
-
-/* Money received: units sold x selling price */
-double calc_revenue(const Product *p)
-{
-    return p->units_sold * p->selling_price;
-}
-
-/* Money spent on the units sold: units sold x cost per unit */
-double calc_cost(const Product *p)
-{
-    return p->units_sold * p->cost_price;
-}
-
-/* Profit = revenue - cost */
-double calc_profit(const Product *p)
-{
-    return calc_revenue(p) - calc_cost(p);
-}
-
-StrategyResult evaluate_strategy(const Product *p, double price,
-                                 int base_demand, double elasticity)
-{
-    StrategyResult r = {0};            /* all fields start at 0 */
-    r.price = price;
-
-    if (p == NULL)
-        return r;
-
-    /* 1. demand at the new price (base price = the product's current price) */
-    r.demand = estimate_demand(base_demand, p->selling_price, price, elasticity);
-    if (r.demand < 0) {                /* invalid input: return zeros */
-        r.demand = 0;
+    if (p == NULL || price <= 0) {
         return r;
     }
 
-    /* 2. work on a copy so the real stock is never changed */
-    Product copy = *p;
-    copy.selling_price = price;
+    int demand = estimate_demand(base_demand, p->selling_price_minor_units,
+                                 price, elasticity);
 
-    /* 3. sell min(demand, stock) */
-    r.units_sold = simulate_product(&copy, r.demand);
-    if (r.units_sold < 0) {            /* invalid input: return zeros */
-        r.units_sold = 0;
-        return r;
+    if (demand < 0) {
+        demand = 0;
     }
 
-    /* 4. money figures, read from the copy */
-    r.revenue = calc_revenue(&copy);
-    r.cost    = calc_cost(&copy);
-    r.profit  = calc_profit(&copy);
+    r.demand = demand;
+    r.units_sold = demand < p->stock_quantity ? demand : p->stock_quantity;
+    r.shortage = demand - r.units_sold;
+    r.surplus = p->stock_quantity - r.units_sold;
+
+    r.revenue_minor_units = price * r.units_sold;
+    r.cost_minor_units = p->cost_price_minor_units * r.units_sold;
+    r.profit_minor_units = r.revenue_minor_units - r.cost_minor_units;
+
+    r.margin_percent = r.revenue_minor_units > 0
+        ? 100.0 * (double)r.profit_minor_units /
+          (double)r.revenue_minor_units
+        : 0.0;
 
     return r;
 }
 
-#define DEFAULT_ELASTICITY 1.5
-#define NUM_STRATEGIES     3
-
-static const char *STRATEGY_NAMES[NUM_STRATEGIES] = {"Current", "Discount", "Premium"};
-
-/* clears leftover characters after a bad scanf */
-static void flush_line(void)
+/* Price changed by a percentage, rounded to the nearest minor unit. */
+static int64_t adjust_price(int64_t price, int percent)
 {
-    int c;
-    while ((c = getchar()) != '\n' && c != EOF) { }
+    double value = (double)price * (100.0 + percent) / 100.0;
+    int64_t rounded = (int64_t)llround(value);
+    return rounded > 0 ? rounded : 1;
 }
 
-/* prints the comparison table */
-static void print_table(const StrategyResult r[], int n)
+size_t compare_strategies(
+    const Product *p,
+    int base_demand,
+    double elasticity,
+    int64_t custom_price,
+    StrategyResult *results,
+    size_t capacity
+)
 {
-    printf("\n%-9s %7s %7s %5s %9s %10s %9s\n",
-           "Strategy", "Price", "Demand", "Sold", "Shortage", "Revenue", "Profit");
-    for (int i = 0; i < n; i++)
-        printf("%-9s %7.2f %7d %5d %9d %10.2f %9.2f\n",
-               STRATEGY_NAMES[i], r[i].price, r[i].demand, r[i].units_sold,
-               r[i].demand - r[i].units_sold,        /* unmet demand */
-               r[i].revenue, r[i].profit);
+    if (p == NULL || results == NULL) {
+        return 0;
+    }
+
+    static const struct {
+        const char *label;
+        int percent;
+    } plans[] = {
+        { "Current price", 0 },
+        { "Discount 10%", -10 },
+        { "Discount 20%", -20 },
+        { "Premium 10%", 10 },
+        { "Premium 20%", 20 }
+    };
+
+    size_t count = 0;
+    int64_t base = p->selling_price_minor_units;
+
+    for (size_t i = 0; i < sizeof(plans) / sizeof(plans[0]) &&
+                       count < capacity; i++) {
+        results[count++] = evaluate_strategy(
+            p, plans[i].label, adjust_price(base, plans[i].percent),
+            base_demand, elasticity);
+    }
+
+    if (custom_price > 0 && count < capacity) {
+        results[count++] = evaluate_strategy(
+            p, "Your price", custom_price, base_demand, elasticity);
+    }
+
+    return count;
 }
 
-void compare_strategies(void)
+size_t best_strategy(const StrategyResult *results, size_t count)
 {
-    int    id, base_demand;
-    double disc, prem;
+    size_t best = 0;
 
-    /* 1. read and validate the inputs */
-    //printf("Product ID: ");
-    //if (scanf("%d", &id) != 1) { flush_line(); printf("Invalid product ID.\n"); return; }
-
-    Product coffee = {1, "Coffee Beans", cost, base_price, stock, units_sold};
-    Product *p = &coffee;
-    printf("Expected demand at current price (units): ");
-    if (scanf("%d", &base_demand) != 1 || base_demand < 0) {
-        flush_line(); printf("Invalid demand.\n"); return;
-    }
-
-    printf("Discount percent (0-99): ");
-    if (scanf("%lf", &disc) != 1 || disc < 0 || disc >= 100) {
-        flush_line(); printf("Discount must be between 0 and 99.\n"); return;
-    }
-
-    printf("Premium percent (>= 0): ");
-    if (scanf("%lf", &prem) != 1 || prem < 0) {
-        flush_line(); printf("Invalid premium.\n"); return;
-    }
-
-    /* 2. evaluate the three strategies */
-    double base = p->selling_price;
-    StrategyResult res[NUM_STRATEGIES];
-    res[0] = evaluate_strategy(p, base,                      base_demand, DEFAULT_ELASTICITY);
-    res[1] = evaluate_strategy(p, base * (1.0 - disc / 100), base_demand, DEFAULT_ELASTICITY);
-    res[2] = evaluate_strategy(p, base * (1.0 + prem / 100), base_demand, DEFAULT_ELASTICITY);
-
-    /* 3. print the table and the recommendation */
-    printf("\nProduct: %s  (cost %.2f, stock %d)\n", p->name, p->cost_price, p->stock);
-    print_table(res, NUM_STRATEGIES);
-
-    int b = best_strategy(res, NUM_STRATEGIES);
-    if (b >= 0)
-        printf("\nRecommendation: %s price (profit %.2f)\n", STRATEGY_NAMES[b], res[b].profit);
-}
-
-int best_strategy(const StrategyResult results[], int n)
-{
-    if (n <= 0)
-        return -1;                     /* nothing to compare */
-
-    int best = 0;                      /* start with the first strategy */
-    for (int i = 1; i < n; i++) {
-        /* replace only if clearly better, so ties keep the lower index */
-        if (results[i].profit > results[best].profit + 0.005)
+    for (size_t i = 1; i < count; i++) {
+        if (results[i].profit_minor_units >
+            results[best].profit_minor_units) {
             best = i;
+        }
     }
+
     return best;
+}
+
+MMStatus simulation_pricing(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    int product_id,
+    int base_demand,
+    double elasticity,
+    int64_t custom_price,
+    PricingSimulation *simulation
+)
+{
+    if (db == NULL || simulation == NULL || custom_price < 0 ||
+        elasticity < 0 || elasticity > 10 || !isfinite(elasticity)) {
+        return MM_INVALID_INPUT;
+    }
+
+    memset(simulation, 0, sizeof(*simulation));
+
+    MMStatus status = inventory_get_product(
+        db, owner_user_id, business_id, product_id, &simulation->product);
+
+    if (status != MM_SUCCESS) {
+        return status;
+    }
+
+    if (base_demand > 0) {
+        snprintf(simulation->demand_source,
+                 sizeof(simulation->demand_source), "entered by you");
+    } else {
+        int sold = 0;
+
+        status = sales_units_sold_recently(
+            db, owner_user_id, business_id, product_id,
+            SIM_HISTORY_DAYS, &sold);
+
+        if (status != MM_SUCCESS) {
+            return status;
+        }
+
+        if (sold > 0) {
+            base_demand = sold;
+            snprintf(simulation->demand_source,
+                     sizeof(simulation->demand_source),
+                     "sales in the last %d days", SIM_HISTORY_DAYS);
+        } else {
+            base_demand = simulation->product.stock_quantity;
+            snprintf(simulation->demand_source,
+                     sizeof(simulation->demand_source),
+                     "current stock (no sales yet)");
+        }
+    }
+
+    simulation->base_demand = base_demand;
+    simulation->elasticity = elasticity;
+    simulation->count = compare_strategies(
+        &simulation->product, base_demand, elasticity, custom_price,
+        simulation->results, SIM_MAX_STRATEGIES);
+    simulation->best_index = best_strategy(
+        simulation->results, simulation->count);
+
+    return MM_SUCCESS;
 }

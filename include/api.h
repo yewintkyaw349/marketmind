@@ -9,6 +9,7 @@
 #define API_METHOD_LENGTH 8
 #define API_PATH_LENGTH 512
 #define API_BODY_SIZE 65536
+#define API_RESPONSE_SIZE 524288 /* big enough for CSV exports */
 #define API_TOKEN_LENGTH 128
 
 typedef struct {
@@ -21,7 +22,8 @@ typedef struct {
 typedef struct {
     int status;
     char content_type[64];
-    char body[API_BODY_SIZE];
+    char filename[64]; /* set for downloads (CSV export) */
+    char body[API_RESPONSE_SIZE];
 } ApiResponse;
 
 void api_handle_request(
