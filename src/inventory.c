@@ -742,3 +742,77 @@ MMStatus inventory_remove_product(
 
     return changes == 1 ? MM_SUCCESS : MM_NOT_FOUND;
 }
+
+/* List the latest stock movements of a business (newest first). */
+MMStatus inventory_list_movements(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    StockMovement *movements,
+    size_t capacity,
+    size_t *count
+)
+{
+    if (db == NULL || movements == NULL || count == NULL ||
+        owner_user_id <= 0 || business_id <= 0) {
+        return MM_INVALID_INPUT;
+    }
+
+    *count = 0;
+
+    const char *sql =
+        "SELECT m.id, COALESCE(m.product_id, 0), m.product_name, "
+        "m.movement_type, m.direction, m.quantity, m.value_minor_units, "
+        "m.old_stock, m.new_stock, m.note, "
+        "datetime(m.created_at, 'localtime') "
+        "FROM stock_movements m "
+        "JOIN businesses b ON b.id = m.business_id "
+        "WHERE m.business_id = ? AND b.owner_user_id = ? "
+        "ORDER BY m.id DESC LIMIT ?;";
+
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+    sqlite3_bind_int(stmt, 2, owner_user_id);
+    sqlite3_bind_int64(stmt, 3, (sqlite3_int64)capacity);
+
+    int result;
+
+    while ((result = sqlite3_step(stmt)) == SQLITE_ROW &&
+           *count < capacity) {
+        StockMovement *m = &movements[*count];
+        const unsigned char *text;
+
+        m->id = sqlite3_column_int(stmt, 0);
+        m->product_id = sqlite3_column_int(stmt, 1);
+        text = sqlite3_column_text(stmt, 2);
+        snprintf(m->product_name, sizeof(m->product_name), "%s",
+                 text ? (const char *)text : "");
+        text = sqlite3_column_text(stmt, 3);
+        snprintf(m->movement_type, sizeof(m->movement_type), "%s",
+                 text ? (const char *)text : "");
+        text = sqlite3_column_text(stmt, 4);
+        snprintf(m->direction, sizeof(m->direction), "%s",
+                 text ? (const char *)text : "");
+        m->quantity = sqlite3_column_int(stmt, 5);
+        m->value_minor_units = sqlite3_column_int64(stmt, 6);
+        m->old_stock = sqlite3_column_int(stmt, 7);
+        m->new_stock = sqlite3_column_int(stmt, 8);
+        text = sqlite3_column_text(stmt, 9);
+        snprintf(m->note, sizeof(m->note), "%s",
+                 text ? (const char *)text : "");
+        text = sqlite3_column_text(stmt, 10);
+        snprintf(m->created_at, sizeof(m->created_at), "%s",
+                 text ? (const char *)text : "");
+        (*count)++;
+    }
+
+    sqlite3_finalize(stmt);
+
+    return (result == SQLITE_DONE || result == SQLITE_ROW)
+        ? MM_SUCCESS : MM_DATABASE_ERROR;
+}

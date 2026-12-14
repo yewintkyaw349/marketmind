@@ -78,4 +78,28 @@ MMStatus inventory_remove_product(
 
 
 
+/* One row of the stock movement ledger (newest first). */
+typedef struct {
+    int id;
+    int product_id;
+    char product_name[MAX_NAME_LENGTH];
+    char movement_type[16];
+    char direction[4];
+    int quantity;
+    int64_t value_minor_units;
+    int old_stock;
+    int new_stock;
+    char note[128];
+    char created_at[32];
+} StockMovement;
+
+MMStatus inventory_list_movements(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    StockMovement *movements,
+    size_t capacity,
+    size_t *count
+);
+
 #endif
