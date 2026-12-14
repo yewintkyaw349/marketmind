@@ -67,14 +67,15 @@
 #define BOLD    "\033[1m"
 #define DIM     "\033[2m"
 #define ITALIC  "\033[3m"
-#define VIOLET  "\033[38;5;141m"
-#define LIME    "\033[38;5;155m"
+#define FRAME   "\033[38;5;67m"    /* steel blue box lines */
+#define TEAL    "\033[38;5;80m"    /* teal accent (logo gradient) */
+#define CREAM   "\033[38;5;230m"   /* paper cream */
 #define GREEN   "\033[38;5;114m"
 #define AMBER   "\033[38;5;221m"
 #define RED     "\033[38;5;204m"
 #define MUTED   "\033[38;5;245m"
-#define WHITE   "\033[97m"
-#define SELECT_BG "\033[48;5;237m"
+#define WHITE   "\033[38;5;255m"
+#define SELECT_BG "\033[48;5;24m"
 
 #define KEY_UP     1001
 #define KEY_DOWN   1002
@@ -274,11 +275,11 @@ static void ui_box_top(const char *title, const char *right)
 {
     int used = 0;
 
-    printf(VIOLET "╭─" RESET);
+    printf(FRAME "╭─" RESET);
     used += 1;
 
     if (title != NULL && title[0] != '\0') {
-        printf(VIOLET "┤ " RESET BOLD WHITE "%s" RESET VIOLET " ├" RESET,
+        printf(FRAME "┤ " RESET BOLD WHITE "%s" RESET FRAME " ├" RESET,
                title);
         used += visible_width(title) + 4;
     }
@@ -286,7 +287,7 @@ static void ui_box_top(const char *title, const char *right)
     int right_width = right != NULL && right[0] ? visible_width(right) + 2 : 0;
     int fill = WIDTH + 2 - used - right_width - 1;
 
-    printf(VIOLET);
+    printf(FRAME);
     repeat("─", fill > 0 ? fill : 0);
     printf(RESET);
 
@@ -294,7 +295,7 @@ static void ui_box_top(const char *title, const char *right)
         printf(MUTED " %s " RESET, right);
     }
 
-    printf(VIOLET "─╮" RESET "\n");
+    printf(FRAME "─╮" RESET "\n");
 }
 
 /* ╰─[hint]─[hint]──────────────────╯ */
@@ -302,7 +303,7 @@ static void ui_box_bottom(const char *hints)
 {
     int used = 1;
 
-    printf(VIOLET "╰─" RESET);
+    printf(FRAME "╰─" RESET);
 
     if (hints != NULL && hints[0] != '\0') {
         /* hints look like "Enter|Select;Esc|Back" */
@@ -320,14 +321,14 @@ static void ui_box_bottom(const char *hints)
             const char *label = "";
             if (bar) { *bar = '\0'; label = bar + 1; }
 
-            printf(VIOLET "[" RESET AMBER "%s" RESET MUTED " %s" RESET
-                   VIOLET "]─" RESET, item, label);
+            printf(FRAME "[" RESET AMBER "%s" RESET MUTED " %s" RESET
+                   FRAME "]─" RESET, item, label);
             used += visible_width(item) + visible_width(label) + 4;
         }
     }
 
     int fill = WIDTH + 2 - used;
-    printf(VIOLET);
+    printf(FRAME);
     repeat("─", fill > 0 ? fill : 0);
     printf("╯" RESET "\n");
 }
@@ -344,9 +345,9 @@ static void ui_line(const char *format, ...)
 
     int pad = WIDTH - visible_width(text);
 
-    printf(VIOLET "│" RESET " %s" RESET, text);
+    printf(FRAME "│" RESET " %s" RESET, text);
     repeat(" ", pad > 0 ? pad : 0);
-    printf(VIOLET " │" RESET "\n");
+    printf(FRAME " │" RESET "\n");
 }
 
 static void ui_blank(void)
@@ -380,7 +381,7 @@ static void ui_tabs(int active)
     for (int i = 0; i < TAB_COUNT; i++) {
         used += (size_t)snprintf(row + used, sizeof(row) - used, "%s%s%s%s",
             i == 0 ? "" : MUTED " │ " RESET,
-            i == active ? BOLD LIME : MUTED,
+            i == active ? BOLD TEAL : MUTED,
             TAB_NAMES[i], RESET);
     }
 
@@ -500,7 +501,7 @@ static void ui_pair(const char *colour, const char *left, const char *right)
 
 static void read_line(const char *prompt, char *buffer, size_t size)
 {
-    printf("  " LIME "›" RESET " %s", prompt);
+    printf("  " TEAL "›" RESET " %s", prompt);
     fflush(stdout);
 
     if (fgets(buffer, (int)size, stdin) == NULL) {
@@ -526,7 +527,7 @@ static void read_password(const char *prompt, char *password, size_t capacity)
 {
     size_t length = 0;
 
-    printf("  " LIME "›" RESET " %s", prompt);
+    printf("  " TEAL "›" RESET " %s", prompt);
     fflush(stdout);
 
 #ifdef _WIN32
@@ -708,7 +709,7 @@ static int menu(const char *title, const char *intro,
 
         for (int i = 0; i < count; i++) {
             if (i == position) {
-                ui_line(SELECT_BG LIME BOLD " ▶ %-26s" RESET SELECT_BG
+                ui_line(SELECT_BG CREAM BOLD " ▶ %-26s" RESET SELECT_BG
                         MUTED " %-45.45s" RESET,
                         options[i], descriptions ? descriptions[i] : "");
             } else {
@@ -743,20 +744,52 @@ static int menu(const char *title, const char *intro,
    LOGIN AND ACCOUNT
    ========================================================= */
 
+/*
+ * The MarketMind logo: two parallel zig-zag lines (a rising chart),
+ * drawn with half-block characters, next to the "MARKET / MIND" wordmark.
+ * Colours run from blue to teal, like the gradient on our slides.
+ */
 static void draw_logo(void)
 {
-    static const char *logo[] = {
-        " __  __            _        _   __  __ _           _ ",
-        "|  \\/  | __ _ _ __| | _____| |_|  \\/  (_)_ __   __| |",
-        "| |\\/| |/ _` | '__| |/ / _ \\ __| |\\/| | | '_ \\ / _` |",
-        "| |  | | (_| | |  |   <  __/ |_| |  | | | | | | (_| |",
-        "|_|  |_|\\__,_|_|  |_|\\_\\___|\\__|_|  |_|_|_| |_|\\__,_|"
+    static const char *mark[] = {
+        "                                 ▄███▀ ▄██▀ ",
+        "                                ▄██▀ ▄██▀   ",
+        "          ▄        ▄          ▄██▀  ███▀    ",
+        "         ▄██▄     ▄██▄      ▄██▀  ▄██▀      ",
+        "        ███▀██▄ ▄██▀▀██▄  ▄███  ▄██▀        ",
+        "      ▄██▀  ▀█████    ▀██▄██▀ ▄██▀          ",
+        "     ▄██▀ ██▄ ▀█▀ ▄██▄ ▀██▀ ▄███▀           ",
+        "    ███ ▄██▀██▄  ███▀██▄   ▄██▀             ",
+        "  ▄██▀ ███   █████▀   ▀██▄██▀               ",
+        " ▄██ ▄██▀     ▀█▀      ▀███                 ",
     };
+    static const char *word[] = {
+        "",
+        "",
+        "",
+        "M  A  R  K  E  T",
+        "█▄ ▄█ █ █▄  █ █▀▀▄",
+        "█ ▀ █ █ █ ▀▄█ █  █",
+        "▀   ▀ ▀ ▀   ▀ ▀▀▀",
+        "",
+        "CPE101 · Business simulator",
+        "",
+    };
+    static const int shade[] = { 75, 75, 74, 74, 73, 73, 80, 80, 116, 116 };
 
-    for (size_t i = 0; i < sizeof(logo) / sizeof(logo[0]); i++) {
-        int pad = (WIDTH - (int)strlen(logo[i])) / 2;
-        ui_line("%*s%s%s" RESET, pad, "", i < 3 ? LIME BOLD : VIOLET BOLD,
-                logo[i]);
+    for (size_t i = 0; i < sizeof(mark) / sizeof(mark[0]); i++) {
+        const char *style = RESET;
+
+        if (i == 3) {
+            style = CREAM;                 /* MARKET: light weight */
+        } else if (i >= 4 && i <= 6) {
+            style = BOLD WHITE;            /* MIND: bold */
+        } else if (i == 8) {
+            style = MUTED;
+        }
+
+        ui_line(" \033[38;5;%dm%s" RESET "  %s%s" RESET,
+                shade[i], mark[i], style, word[i]);
     }
 }
 
@@ -814,7 +847,7 @@ static int login_screen(App *app)
         ui_blank();
         draw_logo();
         ui_blank();
-        centered(WHITE "Run your shop " LIME ITALIC "like a pro." RESET);
+        centered(WHITE "Run your shop " TEAL ITALIC "like a pro." RESET);
         centered(MUTED "Sales · Inventory · Finance · Simulation" RESET);
         ui_blank();
         ui_rule();
@@ -823,7 +856,7 @@ static int login_screen(App *app)
         for (int i = 0; i < 3; i++) {
             char item[64];
             if (i == cursor) {
-                snprintf(item, sizeof(item), SELECT_BG LIME BOLD "  ▶ %-16s" RESET,
+                snprintf(item, sizeof(item), SELECT_BG CREAM BOLD "  ▶ %-16s" RESET,
                          options[i]);
             } else {
                 snprintf(item, sizeof(item), "    %-16s", options[i]);
@@ -1146,7 +1179,7 @@ static void draw_overview(App *app)
     char units[32];
     snprintf(units, sizeof(units), "%d (%d units)", s.today_transactions,
              s.today_units);
-    ui_line(LIME BOLD "%-19s" RESET " %-19s " GREEN "%-19s" RESET " %-16s",
+    ui_line(TEAL BOLD "%-19s" RESET " %-19s " GREEN "%-19s" RESET " %-16s",
             money(b, s.today_revenue_minor_units), units,
             money(b, s.today_profit_minor_units),
             money(b, f.current_capital_minor_units));
@@ -1173,7 +1206,7 @@ static void draw_overview(App *app)
             const char *cell = height >= row ? "██ "
                              : height >= row - 0.5 && height > 0 ? "▄▄ " : "   ";
             used += (size_t)snprintf(bars + used, sizeof(bars) - used, "%s%s",
-                                     i == days - 1 ? LIME : VIOLET, cell);
+                                     i == days - 1 ? TEAL : FRAME, cell);
         }
 
         char right[96] = "";
@@ -1241,7 +1274,7 @@ static void draw_sales(App *app)
     sales_get_summary(app->db, app->user.id, b->id, &s);
     sales_list(app->db, app->user.id, b->id, g_sales, 6, &count);
 
-    ui_line("Today " LIME BOLD "%s" RESET " from %d sales · all time %s · "
+    ui_line("Today " TEAL BOLD "%s" RESET " from %d sales · all time %s · "
             "%d refunds", money(b, s.today_revenue_minor_units),
             s.today_transactions, money(b, s.total_revenue_minor_units),
             s.refunded_transactions);
@@ -1300,7 +1333,7 @@ static void show_receipt(App *app, int sale_id)
     ui_pair("", "Discount", money(b, -sale.discount_minor_units));
     ui_pair("", "Cost of goods", money(b, sale.cost_total_minor_units));
     ui_pair(GREEN, "Gross profit", money(b, sale.gross_profit_minor_units));
-    ui_pair(LIME BOLD, "TOTAL", money(b, sale.total_minor_units));
+    ui_pair(TEAL BOLD, "TOTAL", money(b, sale.total_minor_units));
 
     int completed = strcmp(sale.status, "COMPLETED") == 0;
     ui_box_bottom(completed ? "R|Refund;any key|Back" : "any key|Back");
@@ -1376,7 +1409,7 @@ static void new_sale(App *app)
             ui_pair("", left, money(b, line_total));
         }
 
-        ui_pair(LIME BOLD, "Subtotal", money(b, subtotal));
+        ui_pair(TEAL BOLD, "Subtotal", money(b, subtotal));
         ui_box_bottom("ID|Add product;0|Checkout;empty|Cancel");
 
         int id = 0;
@@ -1529,7 +1562,7 @@ static void draw_inventory(App *app)
         if (g_products[i].stock_quantity < LOW_STOCK) low++;
     }
 
-    ui_line("%zu products · %" PRId64 " units · stock value " LIME "%s" RESET
+    ui_line("%zu products · %" PRId64 " units · stock value " TEAL "%s" RESET
             " · %s%d low" RESET, g_product_count, units,
             money(&app->business, value), low ? AMBER : GREEN, low);
     ui_rule();
@@ -1720,7 +1753,7 @@ static void draw_finance(App *app)
     ui_line("Stock value       %19s  Cost of goods    %19s",
             money(b, f.inventory_value_minor_units),
             money(b, s.total_cost_minor_units));
-    ui_line("Total assets      " LIME "%19s" RESET "  Gross profit     " GREEN
+    ui_line("Total assets      " TEAL "%19s" RESET "  Gross profit     " GREEN
             "%19s" RESET, money(b, f.total_assets_minor_units),
             money(b, s.total_profit_minor_units));
     ui_line("Potential profit  %19s  Margin           %18.1f%%",
@@ -1798,7 +1831,7 @@ static void break_even_calculator(App *app)
 static void draw_simulation(App *app)
 {
     (void)app;
-    ui_line(LIME BOLD "Pricing simulator" RESET MUTED "  · preview only, changes nothing" RESET);
+    ui_line(TEAL BOLD "Pricing simulator" RESET MUTED "  · preview only, changes nothing" RESET);
     ui_line("  Tries the current price, ±10%% and ±20%% (and your own price),");
     ui_line("  estimates demand with price elasticity and finds the best profit.");
     ui_blank();
@@ -1856,7 +1889,7 @@ static void pricing_simulator(App *app)
         const StrategyResult *r = &sim.results[i];
         int best = i == sim.best_index;
         ui_line("%s%s %-13s %12s %6d %5d %5d %13s %14s" RESET,
-                best ? LIME BOLD : "", best ? "★" : " ", r->label,
+                best ? TEAL BOLD : "", best ? "★" : " ", r->label,
                 money(b, r->price_minor_units), r->demand, r->units_sold,
                 r->surplus, money(b, r->revenue_minor_units),
                 money(b, r->profit_minor_units));
@@ -1864,7 +1897,7 @@ static void pricing_simulator(App *app)
 
     const StrategyResult *best = &sim.results[sim.best_index];
     ui_rule();
-    ui_line("Best: " LIME BOLD "%s at %s" RESET " → profit %s, margin %.1f%%",
+    ui_line("Best: " TEAL BOLD "%s at %s" RESET " → profit %s, margin %.1f%%",
             best->label, money(b, best->price_minor_units),
             money(b, best->profit_minor_units), best->margin_percent);
     ui_line(MUTED "Nothing was changed. Update the price in Inventory if you like it." RESET);
@@ -2128,7 +2161,7 @@ static int workspace(App *app)
         ui_rule();
         for (int i = 0; i < count; i++) {
             if (i == cursor[tab]) {
-                ui_line(SELECT_BG LIME BOLD " ▶ %d %-24s" RESET SELECT_BG MUTED
+                ui_line(SELECT_BG CREAM BOLD " ▶ %d %-24s" RESET SELECT_BG MUTED
                         " %-44.44s" RESET, i + 1, actions[i].label,
                         actions[i].hint);
             } else {
@@ -2181,7 +2214,7 @@ int main(void)
     }
 
     clear_screen();
-    printf(LIME "MarketMind" RESET " session ended. See you next time.\n");
+    printf(TEAL "MarketMind" RESET " session ended. See you next time.\n");
     database_close(&app.db);
     return EXIT_SUCCESS;
 }
