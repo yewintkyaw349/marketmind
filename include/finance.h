@@ -1,71 +1,131 @@
-/*
-  finance.h - Finance calculations and market events (Worksheet 4)
-  Module owner: Aung Thura Htun (69070503459)
-
-  Two kinds of functions:
-  1. Calculation functions: take values and return a result.
-     They never read input or print anything.
-  2. Menu functions: market_events_menu() and financial_summary().
-     They read the user's input and print the results.
- */
 #ifndef FINANCE_H
 #define FINANCE_H
 
 #include "common.h"
-
-// Existing calculations (other modules use these, so the prototypes stay the same)
-
-// units_sold x selling_price (0 if p is NULL)
-double calc_revenue(const Product *p);
-
-// units_sold x cost_price (0 if p is NULL)
-double calc_cost(const Product *p);
-
-// revenue - cost
-double calc_profit(const Product *p);
-
-// profit / revenue x 100, or 0 when revenue is 0
-double calc_margin(double revenue, double profit);
-
-// New calculations (Worksheet 4)
-
-// Rounds money to 2 decimal places: 4.954 -> 4.95, 4.956 -> 4.96
-double round2(double value);
+#include <sqlite3.h>
+#include <stdint.h>
+#include <stddef.h>
 
 /*
-  Raises every cost price by rate %.
-  If pass_to_price is 1, raises every selling price too.
-  Returns the number of products changed, or -1 if biz is NULL or
-  rate is below 0 or above 100 (nothing is changed then).
-*/
-int apply_inflation(Business *biz, double rate, int pass_to_price);
+ * Financial overview for one business.
+ * Monetary values use the business currency's minor units.
+ */
+typedef struct {
+    int64_t current_capital_minor_units;
+    int64_t inventory_value_minor_units;
+    int64_t potential_gross_profit_minor_units;
+    int64_t total_assets_minor_units;
+    int total_products;
+    int64_t total_stock_units;
+} FinancialSummary;
 
 /*
-  Removes (int)(stock x percent_lost / 100) units of stock.
-  product_id 0 means every product.
-  Returns the total units lost, or -1 if biz is NULL, percent_lost is
-  below 0 or above 100, or the product ID is not found
-  (nothing is changed then).
-*/
-int apply_supply_disruption(Business *biz, int product_id, double percent_lost);
+ * Product-level financial calculations.
+ */
+typedef struct {
+    int64_t revenue_minor_units;
+    int64_t cost_minor_units;
+    int64_t gross_profit_minor_units;
+    double profit_margin_percent;
+} ProductFinancials;
 
-/*
-  Units that must be sold to cover fixed_costs:
-  fixed_costs / (selling_price - cost_price), rounded UP.
-  Returns -1 if p is NULL, selling_price <= cost_price, fixed_costs < 0
-  or the answer is too big for an int.
-*/
-int break_even_units(const Product *p, double fixed_costs);
 
-// Total of cost_price x stock for all products (0 if there are none or biz is NULL)
-double inventory_value(const Business *biz);
+typedef struct {
+    int id;
+    int business_id;
+    char event_type[32];
+    char description[200];
+    double rate_percent;
+    int products_affected;
+    int units_lost;
+    char created_at[32];
+} MarketEvent;
 
-// Menus (the only functions that print)
+typedef struct {
+    int id;
+    int event_id;
+    int product_id; /* 0 if the original product was deleted */
+    char product_name[MAX_NAME_LENGTH];
 
-// 1. inflation  2. supply disruption  3. break-even calculator
-void market_events_menu(Business *biz);
+    int64_t old_cost_minor_units;
+    int64_t new_cost_minor_units;
 
-// Table of every product, then capital, inventory value and total assets
-void financial_summary(const Business *biz);
+    int64_t old_selling_minor_units;
+    int64_t new_selling_minor_units;
+
+    int old_stock;
+    int new_stock;
+} MarketEventItem;
+
+
+MMStatus finance_calculate_product(
+    int64_t cost_price_minor_units,
+    int64_t selling_price_minor_units,
+    int units,
+    ProductFinancials *result
+);
+
+double finance_calc_margin(
+    int64_t revenue_minor_units,
+    int64_t profit_minor_units
+);
+
+MMStatus finance_apply_inflation(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    double rate_percent,
+    int pass_to_price,
+    int *changed_count
+);
+
+MMStatus finance_apply_supply_disruption(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    int product_id,
+    double percent_lost,
+    int *units_lost
+);
+
+MMStatus finance_break_even_units(
+    int64_t selling_price_minor_units,
+    int64_t cost_price_minor_units,
+    int64_t fixed_costs_minor_units,
+    int *units_required
+);
+
+MMStatus finance_inventory_value(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    int64_t *value_minor_units
+);
+
+MMStatus finance_get_summary(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    FinancialSummary *summary
+);
+
+
+MMStatus finance_get_event_history(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    MarketEvent *events,
+    size_t capacity,
+    size_t *count
+);
+MMStatus finance_get_event_items(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    int event_id,
+    MarketEventItem *items,
+    size_t capacity,
+    size_t *count
+);
 
 #endif

@@ -1,0 +1,112 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#f3efe6">
+    <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+    <script src="/js/theme.js"></script>
+    <script src="/js/select.js" defer></script>
+    <title>Businesses | MarketMind</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+    <header class="topbar">
+        <div class="brand">MarketMind</div>
+        <nav>
+            <a href="dashboard.html">Dashboard</a>
+            <button id="logoutButton" type="button">Logout</button>
+        </nav>
+    </header>
+
+    <main class="business-page">
+        <section class="page-head">
+            <div>
+                <p class="eyebrow">Business management</p>
+                <h1>Your businesses</h1>
+                <p class="muted">Choose the business you want to work with, or create a new one.</p>
+            </div>
+        </section>
+
+        <section class="hero-strip selected-strip">
+            <div>
+                <small>Currently selected</small>
+                <h2 id="selectedBusinessDisplay">No business selected.</h2>
+            </div>
+            <div class="business-actions">
+                <a href="/inventory.html" id="inventoryLink" class="hero-button" hidden>Open inventory</a>
+                <a href="/sales.html" class="hero-button ghost">New sale</a>
+            </div>
+        </section>
+
+        <div class="business-layout">
+            <section class="business-panel">
+                <h2>Businesses</h2>
+                <div id="businessList" class="business-list">
+                    Loading businesses...
+                </div>
+            </section>
+
+            <section class="business-panel">
+                <h2>Create a Business</h2>
+
+                <form id="businessForm" class="business-form">
+                    <div>
+                        <label for="businessName">Business Name</label>
+                        <input
+                            id="businessName"
+                            name="name"
+                            type="text"
+                            maxlength="99"
+                            placeholder="e.g. My First Shop"
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label for="startingCapital">Starting Capital</label>
+                        <input
+                            id="startingCapital"
+                            name="startingCapital"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            value="10000"
+                            required
+                        >
+                    </div>
+
+                    <div>
+                        <label for="currencyCode">Business Currency</label>
+                        <select id="currencyCode" name="currency">
+                            <option value="THB">THB — Thai Baht</option>
+                            <option value="USD">USD — US Dollar</option>
+                            <option value="EUR">EUR — Euro</option>
+                            <option value="GBP">GBP — British Pound</option>
+                            <option value="NPR">NPR — Nepalese Rupee</option>
+                            <option value="JPY">JPY — Japanese Yen</option>
+                            <option value="KWD">KWD — Kuwaiti Dinar</option>
+                        </select>
+                    </div>
+
+                    <button type="submit" id="createBusinessButton" class="primary-button">
+                        Create Business
+                    </button>
+                </form>
+
+                <div
+                    id="businessMessage"
+                    class="business-message"
+                    role="status"
+                    aria-live="polite"
+                ></div>
+            </section>
+        </div>
+    </main>
+
+    <script type="module" src="/js/auth.js"></script>
+    <script type="module" src="/js/businesses.js"></script>
+</body>
+</html>

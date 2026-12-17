@@ -1,10 +1,4 @@
 build/
-marketmind
 *.o
-data/*.dat
-server
-test_finance
-test_currency
-data/*.csv
-# sample saved rates so the forecast also works offline
-!data/rates_USD_THB.csv
+sales_test.exe
+exports/

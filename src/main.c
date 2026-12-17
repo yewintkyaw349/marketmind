@@ -4,137 +4,151 @@
  * Module owner: Khubi Pradhan (69070503493)
  */
 
-#include <stdio.h>
 
 #include "common.h"
-#include "business.h"
-#include "inventory.h"
-#include "simulation.h"
-#include "finance.h"
-#include "reports.h"
-#include "currency.h"
-
-/* MarketMind logo, shown on the start screen */
-static const char *LOGO[] = {
-    "                                     =%*   =%*",
-    "                                    %#-  :##.",
-    "                                  #%*   *%+",
-    "            %:       %%         =%#.  -%#.",
-    "          -%%%+    -%*  =      #%*   #%=",
-    "         =%# *%*  #%=  :##:  +%%   +%*",
-    "        +%+   .%%%*   .  =%*#%:  :##-",
-    "      .*%.  #-  #+  +%=    **   *%*",
-    "     :##   *%%+    ##- :#=    -#%.",
-    "    =%+   *%=:%#-=%*    -##..#%=",
-    "   +#-   +%-   *%#-       +%%#",
-    "  =+.   -*-     :          .:",
-};
-
-static void print_logo(void)
-{
-    int i;
-
-    printf("\n");
-    for (i = 0; i < (int)(sizeof LOGO / sizeof LOGO[0]); i++)
-        printf("%s\n", LOGO[i]);
-}
-
-/* Saves biz if it changed, so the website (and the next run) see it */
-static void save_now(const Business *biz)
-{
-    if (sync_save(biz) < 0)
-        printf("\nWarning: could not save to %s\n", data_file());
-}
+#include "database.h"
 
 int main(void)
 {
-    Business biz;
-    int choice, loaded;
+    sqlite3 *db = NULL;
 
-    init_business(&biz);
+    printf("\n");
+    printf("====================================\n");
+    printf("       MARKETMIND FOUNDATION\n");
+    printf("====================================\n\n");
 
-    print_logo();
-    printf("\nWelcome to MarketMind!\n");
-    printf("Your Smart Business & Economic Simulator\n");
-
-    /* Load the saved business, if there is one */
-    loaded = sync_load(&biz);
-    if (loaded >= 0)
-        printf("\nLoaded \"%s\" with %d product(s) from %s\n",
-               biz.name, loaded, data_file());
-    else
-        printf("\nNo saved business yet. It will be saved to %s\n", data_file());
-
-    enable_autosave(&biz);       /* save whenever the data changes */
-
-    /* First start on this device: set up the business right away */
-    if (!biz.is_setup) {
-        printf("\nLet's set up your business first.\n");
-        setup_business(&biz);
+    /* 1. Connect to database */
+    if (database_open(&db, DATABASE_PATH) != MM_SUCCESS) {
+        return EXIT_FAILURE;
     }
-    /* Saved by an older version without a currency: ask once */
-    else if (biz.currency[0] == '\0') {
-        printf("\nWhich currency does \"%s\" use?\n", biz.name);
-        ask_currency(&biz);
+
+    /* 2. Initialize database tables */
+    if (database_initialize(db, SCHEMA_PATH) != MM_SUCCESS) {
+        database_close(&db);
+        return EXIT_FAILURE;
     }
-    save_now(&biz);              /* before the menu reloads the file */
 
-    do {
-        /* Pick up any changes made on the inventory website */
-        sync_load(&biz);
+    sqlite3_stmt *stmt = NULL;
 
-        show_main_menu(&biz);
+    /* 3. Insert a foundation test user */
+    const char *insert_user =
+        "INSERT OR IGNORE INTO users "
+        "(username, email, password_hash) "
+        "VALUES (?, ?, ?);";
 
-        choice = read_int("Select an option: ", 0, 8);
+    if (sqlite3_prepare_v2(db, insert_user, -1, &stmt, NULL)
+        != SQLITE_OK) {
+        fprintf(stderr, "User preparation failed: %s\n",
+                sqlite3_errmsg(db));
+        database_close(&db);
+        return EXIT_FAILURE;
+    }
 
-        if (choice >= 2 && choice <= 8 && !biz.is_setup) {
-            printf("\nPlease complete business setup first (option 1).\n");
-            continue;
-        }
+    sqlite3_bind_text(stmt, 1, "foundation_demo", -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 2, "foundation@marketmind.local",
+                      -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 3, "TEST_ONLY_NOT_A_REAL_PASSWORD_HASH",
+                      -1, SQLITE_STATIC);
 
-        switch (choice) {
+    if (sqlite3_step(stmt) != SQLITE_DONE) {
+        fprintf(stderr, "User insertion failed: %s\n",
+                sqlite3_errmsg(db));
+        sqlite3_finalize(stmt);
+        database_close(&db);
+        return EXIT_FAILURE;
+    }
 
-            case 1:
-                setup_business(&biz);
-                break;
+    sqlite3_finalize(stmt);
 
-            case 2:
-                inventory_menu(&biz);
-                break;
+    printf("[OK] Test user stored.\n");
 
-            case 3:
-                run_simulation(&biz);
-                break;
+    /* 4. Insert a test business */
+    const char *insert_business =
+        "INSERT OR IGNORE INTO businesses "
+        "(owner_user_id, name, starting_capital_minor_units, "
+        "current_capital_minor_units) "
+        "SELECT id, ?, ?, ? FROM users WHERE email = ?;";
 
-            case 4:
-                financial_summary(&biz);
-                break;
+    if (sqlite3_prepare_v2(db, insert_business, -1, &stmt, NULL)
+        != SQLITE_OK) {
+        fprintf(stderr, "Business preparation failed: %s\n",
+                sqlite3_errmsg(db));
+        database_close(&db);
+        return EXIT_FAILURE;
+    }
 
-            case 5:
-                market_events_menu(&biz);
-                break;
+    sqlite3_bind_text(stmt, 1, "Foundation Demo Store",
+                      -1, SQLITE_STATIC);
+    sqlite3_bind_int64(stmt, 2, 1000000);
+    sqlite3_bind_int64(stmt, 3, 1000000);
+    sqlite3_bind_text(stmt, 4, "foundation@marketmind.local",
+                      -1, SQLITE_STATIC);
 
-            case 6:
-                compare_strategies(&biz);
-                break;
+    if (sqlite3_step(stmt) != SQLITE_DONE) {
+        fprintf(stderr, "Business insertion failed: %s\n",
+                sqlite3_errmsg(db));
+        sqlite3_finalize(stmt);
+        database_close(&db);
+        return EXIT_FAILURE;
+    }
 
-            case 7:
-                reports_menu(&biz);
-                break;
+    sqlite3_finalize(stmt);
 
-            case 8:
-                currency_menu(&biz);
-                break;
+    printf("[OK] Test business stored.\n");
 
-            case 0:
-                printf("\nThank you for using MarketMind!\n");
-                printf("Goodbye!\n");
-                break;
-        }
+    /* 5. Retrieve the stored business and its owner */
+    const char *select_business =
+        "SELECT u.username, b.name, "
+        "b.starting_capital_minor_units, b.current_capital_minor_units "
+        "FROM businesses b "
+        "JOIN users u ON b.owner_user_id = u.id "
+        "WHERE u.email = ? AND b.name = ?;";
 
-        save_now(&biz);                 /* save after every action and on exit */
+    if (sqlite3_prepare_v2(db, select_business, -1, &stmt, NULL)
+        != SQLITE_OK) {
+        fprintf(stderr, "Retrieval preparation failed: %s\n",
+                sqlite3_errmsg(db));
+        database_close(&db);
+        return EXIT_FAILURE;
+    }
 
-    } while (choice != 0);
+    sqlite3_bind_text(stmt, 1, "foundation@marketmind.local",
+                      -1, SQLITE_STATIC);
+    sqlite3_bind_text(stmt, 2, "Foundation Demo Store",
+                      -1, SQLITE_STATIC);
 
-    return 0;
+    if (sqlite3_step(stmt) == SQLITE_ROW) {
+
+        printf("\n");
+        printf("========== DATABASE TEST ==========\n");
+
+        printf("Owner: %s\n",
+               sqlite3_column_text(stmt, 0));
+
+        printf("Business: %s\n",
+               sqlite3_column_text(stmt, 1));
+
+        printf("Starting Capital: %.2f\n",
+               sqlite3_column_int64(stmt, 2) / 100.0);
+
+        printf("Current Capital: %.2f\n",
+               sqlite3_column_int64(stmt, 3) / 100.0);
+
+        printf("===================================\n");
+
+        printf("\n[SUCCESS] Data retrieved from SQLite!\n");
+    }
+    else {
+        fprintf(stderr, "Could not retrieve test business.\n");
+        sqlite3_finalize(stmt);
+        database_close(&db);
+        return EXIT_FAILURE;
+    }
+
+    sqlite3_finalize(stmt);
+
+    /* 6. Close database */
+    database_close(&db);
+
+    return EXIT_SUCCESS;
 }

@@ -1,224 +1,377 @@
-/*
- * business.c - Business Setup & Main System
- * Module owner: Khubi Pradhan (69070503493)
- *
- * Handles business registration, starting capital, the main menu
- * display and shared input helpers used by the other modules.
- */
+
+#include "business.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
-#include "business.h"
-#include "reports.h"   /* sync_save() */
 
-/* Business to save automatically (see enable_autosave) */
-static const Business *autosave_biz = NULL;
-
-void enable_autosave(const Business *biz)
+/*
+ * Return the number of minor-unit decimal places
+ * for currencies supported by MarketMind.
+ *
+ * THB = 2 (satang)
+ * USD = 2 (cents)
+ * EUR = 2 (cents)
+ * GBP = 2 (pence)
+ * NPR = 2 (paisa)
+ * JPY = 0 (no fractional minor unit)
+ * KWD = 3 (fils)
+ */
+static int currency_minor_digits(const char *currency_code)
 {
-    autosave_biz = biz;
-}
-
-void print_line(void)
-{
-    printf("------------------------------------------------\n");
-}
-
-void read_line(const char *prompt, char *buffer, int size)
-{
-    int i;
-
-    /* Every change happens between two inputs, so saving here (only if
-     * something changed) keeps data/business.csv always up to date,
-     * even if the window is closed with the X button. */
-    if (autosave_biz != NULL && sync_save(autosave_biz) < 0)
-        printf("Warning: could not save to %s\n", data_file());
-
-    printf("%s", prompt);
-
-    if (fgets(buffer, size, stdin) == NULL) {
-        /* End of input (Ctrl+D / Ctrl+Z, or the end of a test file).
-         * Without this, read_int() would ask again forever. */
-        printf("\nEnd of input. Goodbye!\n");
-        exit(0);
+    if (currency_code == NULL) {
+        return -1;
     }
 
-   
-    if (strchr(buffer, '\n') != NULL) {
-        buffer[strcspn(buffer, "\n")] = '\0';
+    if (strcmp(currency_code, "THB") == 0 ||
+        strcmp(currency_code, "USD") == 0 ||
+        strcmp(currency_code, "EUR") == 0 ||
+        strcmp(currency_code, "GBP") == 0 ||
+        strcmp(currency_code, "NPR") == 0) {
+        return 2;
     }
-    else {
-        while ((i = getchar()) != '\n' && i != EOF) {
-           
-        }
+
+    if (strcmp(currency_code, "JPY") == 0) {
+        return 0;
     }
+
+    if (strcmp(currency_code, "KWD") == 0) {
+        return 3;
+    }
+
+    return -1;
 }
 
-
-/* 1 if text has a comma (commas would break the CSV save file) */
-static int has_comma(const char *text)
+static int valid_business_name(const char *name)
 {
-    return strchr(text, ',') != NULL;
-}
+    if (name == NULL) {
+        return 0;
+    }
 
-static int has_text(const char *text)
-{
-    int i;
+    size_t length = strlen(name);
 
-    for (i = 0; text[i] != '\0'; i++) {
-        if (!isspace((unsigned char)text[i]))
+    if (length == 0 || length >= MAX_NAME_LENGTH) {
+        return 0;
+    }
+
+    for (size_t i = 0; i < length; i++) {
+        if (!isspace((unsigned char)name[i])) {
             return 1;
+        }
     }
 
     return 0;
 }
 
+/*
+ * Create a business with a selected currency.
+ */
+MMStatus business_create_with_currency(
+    sqlite3 *db,
+    int owner_user_id,
+    const char *name,
+    int64_t starting_capital_minor_units,
+    const char *currency_code,
+    Business *new_business
+) {
+    if (db == NULL ||
+        owner_user_id <= 0 ||
+        new_business == NULL ||
+        !valid_business_name(name) ||
+        starting_capital_minor_units < 0 ||
+        currency_code == NULL ||
+        strlen(currency_code) != 3) {
+        return MM_INVALID_INPUT;
+    }
 
-int read_int(const char *prompt, int min, int max)
-{
-    char line[64];
-    int value;
-    char extra;
+    int digits = currency_minor_digits(currency_code);
 
-    while (1) {
-        read_line(prompt, line, sizeof(line));
+    if (digits < 0) {
+        return MM_INVALID_INPUT;
+    }
 
-        if (sscanf(line, "%d %c", &value, &extra) == 1 &&
-            value >= min && value <= max) {
-            return value;
+    const char *sql =
+        "INSERT INTO businesses "
+        "(owner_user_id, name, "
+        "starting_capital_minor_units, "
+        "current_capital_minor_units, "
+        "currency_code, minor_unit_digits) "
+        "VALUES (?, ?, ?, ?, ?, ?);";
+
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(
+            db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    sqlite3_bind_int(stmt, 1, owner_user_id);
+
+    sqlite3_bind_text(
+        stmt, 2, name, -1, SQLITE_TRANSIENT
+    );
+
+    sqlite3_bind_int64(
+        stmt, 3, starting_capital_minor_units
+    );
+
+    sqlite3_bind_int64(
+        stmt, 4, starting_capital_minor_units
+    );
+
+    sqlite3_bind_text(
+        stmt, 5, currency_code, -1, SQLITE_TRANSIENT
+    );
+
+    sqlite3_bind_int(stmt, 6, digits);
+
+    int result = sqlite3_step(stmt);
+    int extended_result = sqlite3_extended_errcode(db);
+
+    if (result == SQLITE_DONE) {
+        new_business->id =
+            (int)sqlite3_last_insert_rowid(db);
+
+        new_business->owner_user_id = owner_user_id;
+
+        snprintf(
+            new_business->name,
+            sizeof(new_business->name),
+            "%s",
+            name
+        );
+
+        new_business->starting_capital_minor_units =
+            starting_capital_minor_units;
+
+        new_business->current_capital_minor_units =
+            starting_capital_minor_units;
+
+        snprintf(
+            new_business->currency_code,
+            sizeof(new_business->currency_code),
+            "%s",
+            currency_code
+        );
+
+        new_business->minor_unit_digits = digits;
+    }
+
+    sqlite3_finalize(stmt);
+
+    if (result == SQLITE_DONE) {
+        return MM_SUCCESS;
+    }
+
+    if (extended_result == SQLITE_CONSTRAINT_UNIQUE ||
+        extended_result == SQLITE_CONSTRAINT_PRIMARYKEY) {
+        return MM_INVALID_INPUT;
+    }
+
+    if (extended_result == SQLITE_CONSTRAINT_FOREIGNKEY) {
+        return MM_NOT_FOUND;
+    }
+
+    return MM_DATABASE_ERROR;
+}
+
+/*
+ * Create a business using THB by default.
+ */
+MMStatus business_create(
+    sqlite3 *db,
+    int owner_user_id,
+    const char *name,
+    int64_t starting_capital_minor_units,
+    Business *new_business
+) {
+    return business_create_with_currency(
+        db,
+        owner_user_id,
+        name,
+        starting_capital_minor_units,
+        DEFAULT_CURRENCY,
+        new_business
+    );
+}
+
+/*
+ * Retrieve a business belonging to a specific user.
+ */
+MMStatus business_get(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    Business *business
+) {
+    if (db == NULL ||
+        owner_user_id <= 0 ||
+        business_id <= 0 ||
+        business == NULL) {
+        return MM_INVALID_INPUT;
+    }
+
+    const char *sql =
+        "SELECT id, owner_user_id, name, "
+        "starting_capital_minor_units, "
+        "current_capital_minor_units, "
+        "currency_code, minor_unit_digits "
+        "FROM businesses "
+        "WHERE id = ? AND owner_user_id = ?;";
+
+    sqlite3_stmt *stmt = NULL;
+
+    if (sqlite3_prepare_v2(
+            db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    sqlite3_bind_int(stmt, 1, business_id);
+    sqlite3_bind_int(stmt, 2, owner_user_id);
+
+    int result = sqlite3_step(stmt);
+
+    if (result == SQLITE_ROW) {
+        const unsigned char *name =
+            sqlite3_column_text(stmt, 2);
+
+        const unsigned char *currency =
+            sqlite3_column_text(stmt, 5);
+
+        if (name == NULL || currency == NULL) {
+            sqlite3_finalize(stmt);
+            return MM_DATABASE_ERROR;
         }
 
-        printf("Invalid input. Enter a number from %d to %d.\n",
-               min, max);
+        business->id = sqlite3_column_int(stmt, 0);
+        business->owner_user_id = sqlite3_column_int(stmt, 1);
+
+        snprintf(
+            business->name,
+            sizeof(business->name),
+            "%s",
+            name
+        );
+
+        business->starting_capital_minor_units =
+            sqlite3_column_int64(stmt, 3);
+
+        business->current_capital_minor_units =
+            sqlite3_column_int64(stmt, 4);
+
+        snprintf(
+            business->currency_code,
+            sizeof(business->currency_code),
+            "%s",
+            currency
+        );
+
+        business->minor_unit_digits =
+            sqlite3_column_int(stmt, 6);
     }
+
+    sqlite3_finalize(stmt);
+
+    if (result == SQLITE_ROW) {
+        return MM_SUCCESS;
+    }
+
+    return result == SQLITE_DONE
+        ? MM_NOT_FOUND
+        : MM_DATABASE_ERROR;
 }
+/*
+ * Retrieve all businesses belonging to a specific user.
+ */
+MMStatus business_list(
+    sqlite3 *db,
+    int owner_user_id,
+    Business *businesses,
+    size_t capacity,
+    size_t *count
+) {
+    if (db == NULL ||
+        owner_user_id <= 0 ||
+        businesses == NULL ||
+        capacity == 0 ||
+        count == NULL) {
+        return MM_INVALID_INPUT;
+    }
 
+    *count = 0;
 
-double read_double(const char *prompt, double min)
-{
-    char line[64];
-    double value;
-    char extra;
+    const char *sql =
+        "SELECT id, owner_user_id, name, "
+        "starting_capital_minor_units, "
+        "current_capital_minor_units, "
+        "currency_code, minor_unit_digits "
+        "FROM businesses "
+        "WHERE owner_user_id = ? "
+        "ORDER BY id ASC;";
 
-    while (1) {
-        read_line(prompt, line, sizeof(line));
+    sqlite3_stmt *stmt = NULL;
 
-        if (sscanf(line, "%lf %c", &value, &extra) == 1 &&
-            value >= min) {
-            return value;
+    if (sqlite3_prepare_v2(
+            db, sql, -1, &stmt, NULL) != SQLITE_OK) {
+        return MM_DATABASE_ERROR;
+    }
+
+    sqlite3_bind_int(stmt, 1, owner_user_id);
+
+    int result;
+
+    while ((result = sqlite3_step(stmt)) == SQLITE_ROW) {
+        if (*count >= capacity) {
+            sqlite3_finalize(stmt);
+            return MM_ERROR;
         }
 
-        printf("Invalid input. Enter a number of at least %.2f.\n",
-               min);
-    }
-}
+        Business *business = &businesses[*count];
 
+        const unsigned char *name =
+            sqlite3_column_text(stmt, 2);
 
-void init_business(Business *biz)
-{
-    memset(biz, 0, sizeof(*biz));
-}
+        const unsigned char *currency =
+            sqlite3_column_text(stmt, 5);
 
+        if (name == NULL || currency == NULL) {
+            sqlite3_finalize(stmt);
+            return MM_DATABASE_ERROR;
+        }
 
-void ask_currency(Business *biz)
-{
-    char line[64];
+        business->id = sqlite3_column_int(stmt, 0);
+        business->owner_user_id = sqlite3_column_int(stmt, 1);
 
-    while (1) {
-        read_line("Currency (e.g. THB, USD, EUR): ", line, sizeof(line));
+        snprintf(
+            business->name,
+            sizeof(business->name),
+            "%s",
+            name
+        );
 
-        if (!has_text(line) || line[0] == ' ')
-            printf("Currency cannot be empty.\n");
-        else if (has_comma(line) || strchr(line, ' ') != NULL)
-            printf("Currency cannot contain commas or spaces.\n");
-        else if (strlen(line) >= MAX_CURRENCY)
-            printf("Use a short code of up to %d characters.\n", MAX_CURRENCY - 1);
-        else
-            break;
-    }
+        business->starting_capital_minor_units =
+            sqlite3_column_int64(stmt, 3);
 
-    /* store codes in capitals: thb -> THB */
-    for (int i = 0; line[i] != '\0'; i++)
-        line[i] = (char)toupper((unsigned char)line[i]);
-    strcpy(biz->currency, line);
-}
+        business->current_capital_minor_units =
+            sqlite3_column_int64(stmt, 4);
 
+        snprintf(
+            business->currency_code,
+            sizeof(business->currency_code),
+            "%s",
+            currency
+        );
 
-void setup_business(Business *biz)
-{
-    if (biz->is_setup) {
-        printf("\nA business is already registered.\n");
-        printf("Existing business information will be kept.\n");
-        return;
+        business->minor_unit_digits =
+            sqlite3_column_int(stmt, 6);
+
+        (*count)++;
     }
 
-    print_line();
-    printf("              BUSINESS SETUP\n");
-    print_line();
+    sqlite3_finalize(stmt);
 
-    
-    do {
-        read_line("Business name     : ", biz->name, MAX_NAME);
-
-        if (!has_text(biz->name))
-            printf("Business name cannot be empty.\n");
-        else if (has_comma(biz->name))
-            printf("Business name cannot contain commas.\n");
-
-    } while (!has_text(biz->name) || has_comma(biz->name));
-
-    do {
-        read_line("Owner name        : ", biz->owner, MAX_NAME);
-
-        if (!has_text(biz->owner))
-            printf("Owner name cannot be empty.\n");
-        else if (has_comma(biz->owner))
-            printf("Owner name cannot contain commas.\n");
-
-    } while (!has_text(biz->owner) || has_comma(biz->owner));
-
-    ask_currency(biz);
-
-    biz->starting_capital = read_double("Starting capital  : ", 0.0);
-
-    
-    biz->capital = biz->starting_capital;
-
-    biz->is_setup = 1;
-
-    printf("\nBusiness \"%s\" registered successfully!\n", biz->name);
-    printf("Owner: %s\n", biz->owner);
-    printf("Currency: %s\n", biz->currency);
-    printf("Starting capital: %.2f %s\n", biz->capital, biz->currency);
-}
-
-
-void show_main_menu(const Business *biz)
-{
-    printf("\n");
-    printf("================================================\n");
-    printf("     MARKETMIND - Smart Business Simulator\n");
-
-    if (biz->is_setup)
-        printf("     %s | Capital: %.2f %s\n", biz->name, biz->capital, biz->currency);
-    else
-        printf("     No business registered yet.\n");
-
-    printf("================================================\n");
-
-    printf("  BUSINESS\n");
-    printf("   1. Business setup\n");
-    printf("   2. Product & inventory\n");
-    printf("  ANALYSIS\n");
-    printf("   3. Economic simulation\n");
-    printf("   4. Financial summary\n");
-    printf("   5. Market events\n");
-    printf("   6. Compare strategies\n");
-    printf("  DATA & TOOLS\n");
-    printf("   7. Reports\n");
-    printf("   8. Currency exchange & import forecast\n");
-    printf("\n   0. Exit\n");
-
-    print_line();
+    return result == SQLITE_DONE
+        ? MM_SUCCESS
+        : MM_DATABASE_ERROR;
 }

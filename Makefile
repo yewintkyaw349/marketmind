@@ -1,92 +1,74 @@
 
 CC = gcc
-CFLAGS = -std=c99 -Wall -Wextra -pedantic -Iinclude
 
-# Detect Windows
+CFLAGS = -std=c11 -Wall -Wextra -Wpedantic -Iinclude
+CFLAGS += $(shell pkg-config --cflags sqlite3 libsodium)
+
+LDLIBS = $(shell pkg-config --libs sqlite3 libsodium)
+LDLIBS += -lm
+
 ifeq ($(OS),Windows_NT)
-    EXE = .exe
-    LIBS = -lws2_32 -lm
-    RM = rm -rf
-    MKDIR = mkdir -p
-else
-    EXE =
-    LIBS = -lm
-    RM = rm -rf
-    MKDIR = mkdir -p
+    LDLIBS += -lws2_32
 endif
 
-BUILD = build
+TARGET = marketmind.exe
+SERVER_TARGET = marketmind_server.exe
+TUI_TARGET = marketmind_tui.exe
 
-# Source files
-# The terminal program uses every module in src/ except the web server.
-# The web server needs inventory (products), reports (CSV load/save)
-# and business (shared input helpers).
-TERMINAL_SRC = $(filter-out src/server.c,$(wildcard src/*.c))
-SERVER_SRC   = src/server.c src/inventory.c src/reports.c src/business.c \
-               src/currency.c
-TEST_SRC     = tests/test_finance.c src/finance.c
-CURRENCY_TEST_SRC = tests/test_currency.c src/currency.c src/reports.c \
-                    src/business.c
-HEADERS      = $(wildcard include/*.h)
+COMMON_SOURCES = \
+    src/database.c \
+    src/auth.c \
+    src/business.c \
+    src/inventory.c \
+    src/finance.c \
+    src/sales.c \
+    src/simulation.c
 
-# Executables
-SERVER = server$(EXE)
-TERMINAL = marketmind$(EXE)
-TEST = test_finance$(EXE)
-CURRENCY_TEST = test_currency$(EXE)
+TERMINAL_SOURCES = \
+    src/main.c \
+    $(COMMON_SOURCES)
 
-.PHONY: all run test clean
+SERVER_SOURCES = \
+    src/server.c \
+    src/api.c \
+    $(COMMON_SOURCES)
 
-# Default: build both applications
-all: $(SERVER) $(TERMINAL)
+TUI_SOURCES = \
+    terminal/tui_main.c \
+    $(COMMON_SOURCES)
 
-# Short names: "make server", "make terminal" (on Linux/macOS the
-# file names already are "server" and "marketmind")
-terminal: $(TERMINAL)
-.PHONY: terminal
-ifneq ($(EXE),)
-server: $(SERVER)
-.PHONY: server
-endif
+all: $(TARGET) $(SERVER_TARGET)  $(TUI_TARGET)
 
-# Web server (inventory website)
-$(SERVER): $(SERVER_SRC) $(HEADERS)
-	$(CC) $(CFLAGS) $(SERVER_SRC) -o $@ $(LIBS)
+$(TARGET): $(TERMINAL_SOURCES)
+	$(CC) $(CFLAGS) $(TERMINAL_SOURCES) -o $(TARGET) $(LDLIBS)
 
-# Terminal application (needs the server too, for menu option 2)
-$(TERMINAL): $(TERMINAL_SRC) $(HEADERS)
-	$(CC) $(CFLAGS) $(TERMINAL_SRC) -o $@ -lm
+$(SERVER_TARGET): $(SERVER_SOURCES)
+	$(CC) $(CFLAGS) $(SERVER_SOURCES) -o $(SERVER_TARGET) $(LDLIBS)
 
-# Run the terminal program from the project folder (it starts the server)
-run: all
-	./$(TERMINAL)
+$(TUI_TARGET): $(TUI_SOURCES)
+	$(CC) $(CFLAGS) $(TUI_SOURCES) -o $(TUI_TARGET) $(LDLIBS)
 
-# Build and run automated tests:
-#  1. finance unit tests
-#  2. currency unit tests (offline: no internet needed)
-#  3. a full run of the terminal program with tests/sample_input.txt,
-#     using a fresh data folder (build/test) so your real data is not touched
-test: $(TEST) $(CURRENCY_TEST) $(TERMINAL)
-	./$(TEST)
-	$(RM) $(BUILD)/test
-	$(MKDIR) $(BUILD)/test/data
-	MARKETMIND_HOME=$(BUILD)/test ./$(CURRENCY_TEST)
-	MARKETMIND_HOME=$(BUILD)/test ./$(TERMINAL) < tests/sample_input.txt > $(BUILD)/test/output.txt
-	@echo "Sample run OK. Output: $(BUILD)/test/output.txt, saved data: $(BUILD)/test/data/business.csv"
+run-tui: $(TUI_TARGET)
+	./$(TUI_TARGET)
 
-$(TEST): $(TEST_SRC) $(HEADERS)
-	$(CC) $(CFLAGS) $(TEST_SRC) -o $@ -lm
+finance: tests/finance_event_history_test.c \
+	src/database.c src/auth.c src/business.c \
+	src/inventory.c src/finance.c
+	$(CC) $(CFLAGS) $(INCLUDES) $^ -o $@ $(LDFLAGS) -lsqlite3 -lsodium -lm
 
-$(CURRENCY_TEST): $(CURRENCY_TEST_SRC) $(HEADERS)
-	$(CC) $(CFLAGS) $(CURRENCY_TEST_SRC) -o $@ -lm
+# Automatic checks for sales, refunds, CSV export and pricing simulation.
+# Uses an in-memory database, so your real data is never touched.
+test: tests/sales_test.c $(COMMON_SOURCES)
+	$(CC) $(CFLAGS) tests/sales_test.c $(COMMON_SOURCES) -o sales_test.exe $(LDLIBS)
+	./sales_test.exe
 
-# Create build directory if needed
-$(BUILD):
-	$(MKDIR) $(BUILD)
+run: $(TARGET)
+	./$(TARGET)
 
-# Remove generated files
-# marketmind.exe and server.exe are kept in git so the program runs
-# without compiling, so "make clean" does not delete them.
+server: $(SERVER_TARGET)
+	./$(SERVER_TARGET)
+
 clean:
-	$(RM) $(BUILD) server marketmind test_finance test_finance.exe \
-		test_currency test_currency.exe
+	rm -f $(TARGET) $(SERVER_TARGET) $(TUI_TARGET) sales_test.exe *.o src/*.o
+
+.PHONY: all run server run-tui clean

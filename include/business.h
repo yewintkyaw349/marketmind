@@ -1,26 +1,68 @@
 
-/*
- * business.h - Business Setup & Main System
- * Module owner: Khubi Pradhan (69070503493)
- */
-
 #ifndef BUSINESS_H
 #define BUSINESS_H
 
 #include "common.h"
+#include <sqlite3.h>
+#include <stdint.h>
 
-/* Business initialization and setup */
-void init_business(Business *biz);
-void setup_business(Business *biz);
+#define CURRENCY_CODE_LENGTH 4
+#define DEFAULT_CURRENCY "THB"
 
-/* Asks which currency the business uses and stores it in biz->currency */
-void ask_currency(Business *biz);
+typedef struct {
+    int id;
+    int owner_user_id;
+    char name[MAX_NAME_LENGTH];
 
-/* Save biz to data/business.csv automatically before every input
- * prompt, whenever it has changed */
-void enable_autosave(const Business *biz);
+    int64_t starting_capital_minor_units;
+    int64_t current_capital_minor_units;
 
-/* Main menu */
-void show_main_menu(const Business *biz);
+    char currency_code[CURRENCY_CODE_LENGTH];
+    int minor_unit_digits;
+} Business;
+
+/*
+ * Create a business using the default currency (THB).
+ */
+MMStatus business_create(
+    sqlite3 *db,
+    int owner_user_id,
+    const char *name,
+    int64_t starting_capital_minor_units,
+    Business *new_business
+);
+
+/*
+ * Create a business using an explicitly selected currency.
+ */
+MMStatus business_create_with_currency(
+    sqlite3 *db,
+    int owner_user_id,
+    const char *name,
+    int64_t starting_capital_minor_units,
+    const char *currency_code,
+    Business *new_business
+);
+
+/*
+ * Retrieve a business belonging to a specific user.
+ */
+MMStatus business_get(
+    sqlite3 *db,
+    int owner_user_id,
+    int business_id,
+    Business *business
+);
+
+/*
+ * List businesses belonging to a specific user.
+ */
+MMStatus business_list(
+    sqlite3 *db,
+    int owner_user_id,
+    Business *businesses,
+    size_t capacity,
+    size_t *count
+);
 
 #endif

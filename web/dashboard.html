@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#f3efe6">
+    <link rel="icon" href="/img/favicon.svg" type="image/svg+xml">
+    <script src="/js/theme.js"></script>
+    <script src="/js/select.js" defer></script>
+    <title>Overview | MarketMind</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script type="module" src="/js/auth.js"></script>
+    <script type="module" src="/js/dashboard.js"></script>
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/dashboard.html">Market<span>Mind</span></a>
+        <button id="logoutButton" class="secondary-button">Log out</button>
+    </header>
+
+    <main class="dashboard-container">
+        <div class="dashboard-topline">
+            <div>
+                <p class="eyebrow">Your business at a glance</p>
+                <h1 id="welcomeMessage">Good to see you.</h1>
+                <p class="muted">Today's sales, stock health and best sellers in one place.</p>
+            </div>
+            <div class="dashboard-actions">
+                <button id="exportSales" class="secondary-button" type="button"><svg class="btn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/></svg>Export sales CSV</button>
+                <a class="primary-button" href="/sales.html">＋ New sale</a>
+            </div>
+        </div>
+
+        <section class="dashboard-toolbar">
+            <div class="dashboard-business">
+                <span class="toolbar-icon">⌂</span>
+                <div>
+                    <small>ACTIVE BUSINESS</small>
+                    <select id="dashboardBusinessSelect" aria-label="Select active business">
+                        <option>Loading businesses…</option>
+                    </select>
+                </div>
+            </div>
+            <div class="dashboard-date" id="dashboardDate">Business overview</div>
+        </section>
+
+        <div id="dashboardMessage" class="dashboard-message" role="status"></div>
+
+        <section class="dashboard-kpis" aria-label="Today's numbers">
+            <article class="kpi hero">
+                <div class="metric-top"><span>Today's revenue</span><span class="trend" id="revenueTrend">—</span></div>
+                <strong id="todayRevenue">—</strong>
+                <small id="todayRevenueCaption">Completed sales today</small>
+            </article>
+            <article class="kpi">
+                <div class="metric-top"><span>Transactions today</span><span class="metric-icon">◎</span></div>
+                <strong id="todayTransactions">—</strong>
+                <small id="todayUnits">Units sold today</small>
+            </article>
+            <article class="kpi">
+                <div class="metric-top"><span>Gross profit today</span><span class="metric-icon">↗</span></div>
+                <strong id="todayProfit">—</strong>
+                <small id="allTimeProfit">All time</small>
+            </article>
+            <article class="kpi">
+                <div class="metric-top"><span>Cash balance</span><span class="metric-icon">◒</span></div>
+                <strong id="capital">—</strong>
+                <small id="inventoryValue">Stock value</small>
+            </article>
+        </section>
+
+        <section class="dashboard-main-grid">
+            <article class="visual-card">
+                <div class="visual-heading">
+                    <div>
+                        <span class="section-kicker">Revenue flow</span>
+                        <h2>Last 14 days</h2>
+                        <p id="periodTotal">Revenue from completed sales</p>
+                    </div>
+                    <a href="/sales.html" class="subtle-link">Open sales ↗</a>
+                </div>
+                <div id="revenueChart" class="bar-chart"><div class="chart-empty">Loading…</div></div>
+            </article>
+
+            <article class="visual-card">
+                <div class="visual-heading">
+                    <div>
+                        <span class="section-kicker">Stock health</span>
+                        <h2>Stock distribution</h2>
+                        <p>Low stock means fewer than 10 units</p>
+                    </div>
+                </div>
+                <div class="donut-wrap">
+                    <div id="stockDonut" class="stock-donut"><div><strong id="healthyPercent">—</strong><span>Healthy</span></div></div>
+                </div>
+                <div class="distribution-legend">
+                    <div><i class="legend-green"></i><span>Healthy <small id="healthyCount">—</small></span></div>
+                    <div><i class="legend-yellow"></i><span>Low stock <small id="lowCount">—</small></span></div>
+                    <div><i class="legend-red"></i><span>Out of stock <small id="outCount">—</small></span></div>
+                </div>
+            </article>
+        </section>
+
+        <section class="dashboard-bottom-grid">
+            <article class="visual-card">
+                <div class="visual-heading">
+                    <div>
+                        <span class="section-kicker">Recent activity</span>
+                        <h2>Latest sales</h2>
+                    </div>
+                    <a href="/sales.html" class="subtle-link">All sales ↗</a>
+                </div>
+                <div id="recentSales" class="row-list"><p class="chart-empty">Loading…</p></div>
+            </article>
+
+            <article class="visual-card">
+                <div class="visual-heading">
+                    <div>
+                        <span class="section-kicker">Best sellers</span>
+                        <h2>Top products</h2>
+                    </div>
+                </div>
+                <div id="topProducts" class="row-list"><p class="chart-empty">Loading…</p></div>
+            </article>
+        </section>
+
+        <section class="dashboard-bottom-grid">
+            <article class="visual-card">
+                <div class="visual-heading">
+                    <div>
+                        <span class="section-kicker">Needs attention</span>
+                        <h2>Low stock</h2>
+                        <p>Restock these before they run out</p>
+                    </div>
+                    <a href="/inventory.html" class="subtle-link">Manage stock ↗</a>
+                </div>
+                <div id="attentionList" class="attention-list"><p class="chart-empty">Loading…</p></div>
+            </article>
+
+            <article class="visual-card">
+                <div class="visual-heading">
+                    <div>
+                        <span class="section-kicker">Quick access</span>
+                        <h2>Jump back in</h2>
+                    </div>
+                </div>
+                <div class="quick-links">
+                    <a href="/sales.html"><span class="quick-icon blue">◎</span><span><strong>Point of sale</strong><small>Record a sale or refund</small></span><b>↗</b></a>
+                    <a href="/inventory.html"><span class="quick-icon purple">▦</span><span><strong>Inventory</strong><small>Products, restock, history</small></span><b>↗</b></a>
+                    <a href="/finance.html"><span class="quick-icon green">◒</span><span><strong>Finance</strong><small>Margins and break-even</small></span><b>↗</b></a>
+                    <a href="/simulation.html"><span class="quick-icon orange">⌁</span><span><strong>Simulation</strong><small>Pricing, inflation, supply</small></span><b>↗</b></a>
+                </div>
+            </article>
+        </section>
+
+        <footer class="dashboard-footer"><span>MarketMind · CPE 101 project</span><span id="lastUpdated">Waiting for data</span></footer>
+    </main>
+</body>
+</html>
